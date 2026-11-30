@@ -11,6 +11,16 @@
     "backendOverview": "Visão Geral",
     "backendInstall": "Instalação e Configuração",
     "backendMigrations": "Migrações PostgreSQL",
+    "backendEnvironment": "Variáveis de ambiente",
+    "platformGroup": "Plataforma",
+    "platformOverview": "Visão Geral",
+    "platformCqrs": "CQRS e escritas assíncronas",
+    "platformCache": "Cache",
+    "platformMessaging": "Outbox, Pub/Sub e DLQ",
+    "platformResilience": "Resiliência e flags",
+    "platformObservability": "Observabilidade",
+    "platformStorage": "Armazenamento de arquivos",
+    "platformUtilities": "Validação e criptografia",
     "authGroup": "Autenticação",
     "authJwt": "Auth & JWT",
     "authActiveDirectory": "Active Directory",
@@ -51,6 +61,9 @@
   "lang": {
     "switchTo": "Trocar idioma",
     "current": "Idioma atual"
+  },
+  "docs": {
+    "onThisPage": "Nesta página"
   },
   "errors": {
     "notFound": {

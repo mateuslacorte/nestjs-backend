@@ -1,0 +1,76 @@
+extends ../layouts/main
+include ../mixins/doc
+
+block content
+  - const ns = 'platformStorage'
+  +docHero(ns, 'M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12')
+  +docToc(ns, ['overview', 'config', 'api', 'urls', 'upload', 'local'])
+
+  +docSection(ns, 'overview')
+    +p(ns + '.overview.p1')
+    +bullets(ns + '.overview.items')
+
+  +docSection(ns, 'config')
+    +table(ns + '.config.table')
+
+  +docSection(ns, 'api')
+    +table(ns + '.api.table')
+    +code('TypeScript', 'any service').
+      @Module({ imports: [FileUploadModule], providers: [AvatarsService] })   // not global: import it
+      export class AvatarsModule {}
+
+      @Injectable()
+      export class AvatarsService {
+        constructor(private readonly files: FileUploadService) {}
+
+        async save(userId: string, buffer: Buffer, mime: string) {
+          const { fileName, url } = await this.files.uploadFile(buffer, {
+            fileName: `avatars/${userId}.png`,          // omit → "{uuid}-{timestamp}"
+            contentType: mime,
+            metadata: { 'x-amz-meta-owner': userId },
+          });
+          return { fileName, url };                    // store fileName; regenerate url when needed
+        }
+
+        link(fileName: string) {
+          return this.files.getFileUrl(fileName, undefined, 60 * 60);   // 1 h presigned
+        }
+
+        remove(fileName: string) {
+          return this.files.deleteFile(fileName);
+        }
+      }
+
+  +docSection(ns, 'urls')
+    +table(ns + '.urls.table')
+    +alert('warning', ns + '.urls.alert')
+
+  +docSection(ns, 'upload')
+    +p(ns + '.upload.p1')
+    +code('Bash', 'install').
+      npm install @fastify/multipart
+    +code('TypeScript', 'main.ts (before app.listen)').
+      import fastifyMultipart from '@fastify/multipart';
+
+      await app.register(fastifyMultipart as any, {
+        limits: { fileSize: 10 * 1024 * 1024, files: 1 },   // 10 MB, one file per request
+      });
+    +code('TypeScript', 'avatars.controller.ts').
+      @Post('avatar')
+      async upload(@Req() req: AppRequest) {
+        const file = await (req as any).file();                      // provided by @fastify/multipart
+        if (!file) throw new BadRequestException('file is required');
+        if (!['image/png', 'image/jpeg'].includes(file.mimetype)) {
+          throw new BadRequestException('Only PNG or JPEG');
+        }
+        const buffer = await file.toBuffer();                         // throws if over fileSize
+        return this.avatars.save(req.user!.id, buffer, file.mimetype);
+      }
+    +code('Bash', 'curl').
+      curl -X POST http://localhost:3000/api/v1/avatars/avatar \
+        -H "Authorization: Bearer $TOKEN" \
+        -F "file=@./me.png;type=image/png"
+    +bullets(ns + '.upload.items')
+
+  +docSection(ns, 'local')
+    +bullets(ns + '.local.items')

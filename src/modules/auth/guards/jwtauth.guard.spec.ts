@@ -151,6 +151,35 @@ describe('JwtAuthGuard', () => {
       expect(superCanActivate).not.toHaveBeenCalled();
     });
 
+    it('allows /metrics with a query string', () => {
+      const context = {
+        getHandler: jest.fn(),
+        getClass: jest.fn(),
+        getType: jest.fn(() => 'http'),
+        switchToHttp: () => ({
+          getRequest: () => ({ url: '/metrics?name[]=http_requests_total' }),
+        }),
+      } as unknown as ExecutionContext;
+
+      expect(guard.canActivate(context)).toBe(true);
+      expect(superCanActivate).not.toHaveBeenCalled();
+    });
+
+    it('does not treat the API-prefixed path as public', () => {
+      superCanActivate.mockReturnValue(false);
+      const context = {
+        getHandler: jest.fn(),
+        getClass: jest.fn(),
+        getType: jest.fn(() => 'http'),
+        switchToHttp: () => ({
+          getRequest: () => ({ url: '/api/v1/metrics' }),
+        }),
+      } as unknown as ExecutionContext;
+
+      guard.canActivate(context);
+      expect(superCanActivate).toHaveBeenCalled();
+    });
+
     it('delegates to super.canActivate for non-public graphql routes', () => {
       const context = {
         getHandler: jest.fn(),

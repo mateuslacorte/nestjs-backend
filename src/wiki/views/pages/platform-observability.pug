@@ -1,0 +1,106 @@
+extends ../layouts/main
+include ../mixins/doc
+
+block content
+  - const ns = 'platformObservability'
+  +docHero(ns, 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z')
+  +docToc(ns, ['health', 'metrics', 'tracing', 'correlation', 'logging'])
+
+  +docSection(ns, 'health')
+    +table(ns + '.health.table')
+    +code('HTTP', 'GET /health').
+      GET #{healthPath}
+
+      HTTP/1.1 200 OK
+      {
+        "status": "ok",
+        "info": {
+          "redis":    { "status": "up" },
+          "postgres": { "status": "up", "pool": { "max": 10, "min": 2, "idleTimeoutMillis": 30000, "connectionTimeoutMillis": 5000 } },
+          "mongo":    { "status": "up", "pool": { "maxPoolSize": 10, "minPoolSize": 0, "maxIdleTimeMS": 30000, "waitQueueTimeoutMS": 5000 } }
+        },
+        "error": {},
+        "details": { … }
+      }
+    +code('YAML', 'Kubernetes probes').
+      livenessProbe:
+        httpGet: { path: /api/v1/health/live, port: 3000 }
+        periodSeconds: 10
+      readinessProbe:
+        httpGet: { path: /api/v1/health/ready, port: 3000 }
+        periodSeconds: 10
+        failureThreshold: 3
+    +bullets(ns + '.health.items')
+
+  +docSection(ns, 'metrics')
+    +p(ns + '.metrics.p1')
+    +table(ns + '.metrics.table')
+    +code('YAML', 'prometheus.yml').
+      scrape_configs:
+        - job_name: nestjs-backend
+          metrics_path: /metrics
+          static_configs:
+            - targets: ['nestjs-backend-api:3000']
+    +alert('warning', ns + '.metrics.auth')
+    +h3(ns + '.metrics.customTitle')
+    +code('TypeScript', 'custom counter').
+      // orders.module.ts
+      providers: [
+        makeCounterProvider({ name: 'orders_created_total', help: 'Orders created', labelNames: ['channel'] }),
+      ]
+
+      // orders.service.ts
+      constructor(@InjectMetric('orders_created_total') counter: unknown) {
+        this.created = counter as Counter&lt;string&gt;;   // `unknown` keeps emitDecoratorMetadata happy
+      }
+
+      this.created.inc({ channel: 'web' });
+    +p(ns + '.metrics.customNote')
+
+  +docSection(ns, 'tracing')
+    +p(ns + '.tracing.p1')
+    +code('Environment', '.env').
+      OTEL_ENABLED=true
+      OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318/v1/traces   # OTLP/HTTP collector
+      OTEL_SERVICE_NAME=nestjs-backend
+    +code('Bash', 'local Jaeger').
+      docker run --rm -p 16686:16686 -p 4318:4318 \
+        -e COLLECTOR_OTLP_ENABLED=true jaegertracing/all-in-one:1.62.0
+      # UI: http://localhost:16686  → service "nestjs-backend"
+    +bullets(ns + '.tracing.items')
+    +code('TypeScript', 'propagate to outbound axios calls').
+      import axios from 'axios';
+      import { addOtelPropagationInterceptor } from '@common/http/otel-http.interceptor';
+
+      const client = axios.create({ baseURL: 'https://billing.internal' });
+      addOtelPropagationInterceptor(client, process.env.OTEL_ENABLED === 'true');   // adds traceparent
+
+  +docSection(ns, 'correlation')
+    +p(ns + '.correlation.p1')
+    +code('HTTP + TypeScript', 'X-Correlation-ID').
+      GET #{apiBasePath}/users/c0ffee00-0000-4000-8000-000000000001
+      X-Correlation-ID: checkout-7f3a          # optional; generated (UUID v4) when absent
+
+      HTTP/1.1 200 OK
+      X-Correlation-ID: checkout-7f3a
+
+      // Anywhere in the same async call chain:
+      import { CorrelationContext } from '@common/correlation/correlation-context';
+
+      const id = CorrelationContext.get();     // 'checkout-7f3a' (undefined outside a request)
+      await fetch(url, { headers: { 'X-Correlation-ID': id ?? '' } });
+    +bullets(ns + '.correlation.items')
+
+  +docSection(ns, 'logging')
+    +p(ns + '.logging.p1')
+    +table(ns + '.logging.table')
+    +h3(ns + '.logging.setupTitle')
+    +steps(ns + '.logging.setup')
+    +code('TypeScript', 'skip logging for a controller or route').
+      import { NoLog } from '@common/graylog/decorators/no-log.decorator';
+
+      @NoLog()                 // whole controller (used by the wiki and /health)
+      @Controller('webhooks')
+      export class WebhooksController {}
+    +alert('warning', ns + '.logging.invariant')
+    +alert('info', ns + '.logging.redaction')

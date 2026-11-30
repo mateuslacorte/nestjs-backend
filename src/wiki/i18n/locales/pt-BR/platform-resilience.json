@@ -1,0 +1,179 @@
+{
+  "platformResilience": {
+    "meta": { "title": "Resiliência e feature flags - Backend NestJS" },
+    "badge": "Plataforma · Resiliência",
+    "hero": {
+      "titlePrefix": "Resiliência e",
+      "titleHighlight": "feature flags",
+      "subtitle": "Evite que uma dependência lenta ou um cliente barulhento derrube a API, e publique funcionalidades atrás de chaves ligáveis em tempo de execução."
+    },
+    "overview": {
+      "title": "Visão rápida",
+      "table": {
+        "headers": [
+          "Proteção",
+          "Escopo",
+          "Falha com",
+          "Configurado por"
+        ],
+        "rows": [
+          [
+            "<a href=\"#bulkhead\">Bulkhead</a>",
+            "Chamadas simultâneas por processo",
+            "<code>503</code> Service is at capacity",
+            "Código (limite 50)"
+          ],
+          [
+            "<a href=\"#circuitBreaker\">Circuit breaker</a>",
+            "Uma dependência nomeada",
+            "Rejeição imediata enquanto aberto",
+            "Opções por breaker"
+          ],
+          [
+            "<a href=\"#rateLimit\">Rate limiting</a>",
+            "Requisições por IP de cliente, em todo o cluster",
+            "<code>429</code> Too Many Requests",
+            "<code>THROTTLER_*</code>, <code>@Throttle</code>"
+          ],
+          [
+            "<a href=\"#featureFlags\">Feature flags</a>",
+            "Global, tenant ou usuário",
+            "<code>403</code> (guard) ou seu próprio desvio",
+            "Chaves no Redis"
+          ],
+          [
+            "<a href=\"#ipBlocking\">Bloqueio de IP</a>",
+            "IP do cliente",
+            "<code>403</code> Access blocked",
+            "Só em production/staging"
+          ]
+        ]
+      }
+    },
+    "bulkhead": {
+      "title": "Bulkhead",
+      "p1": "<code>BulkheadService.execute(fn)</code> limita quantas chamadas rodam ao mesmo tempo neste processo. Ao atingir o limite ele rejeita na hora em vez de enfileirar, então um pico não esgota pools de conexão nem memória.",
+      "items": [
+        "Um pool compartilhado por processo com limite de <strong>50</strong>. O service lê <code>bulkhead.maxConcurrent</code> do <code>ConfigService</code>, mas nenhum namespace de config define esse valor por padrão.",
+        "A rejeição lança <code>BulkheadRejectedException</code> → HTTP <code>503</code> <em>Service is at capacity — try again later</em>.",
+        "Todo command de users (<code>create</code>, <code>update</code>, <code>remove</code>) já roda dentro dele.",
+        "Métricas: gauge <code>bulkhead_active_calls</code> e contador <code>bulkhead_rejections_total</code>."
+      ]
+    },
+    "circuitBreaker": {
+      "title": "Circuit breaker",
+      "p1": "<code>CircuitBreakerService</code> encapsula o <a href=\"https://nodeshift.dev/opossum/\" target=\"_blank\" rel=\"noopener\">opossum</a>. Cada nome ganha seu próprio breaker, criado no primeiro uso. Depois de falhas suficientes o circuito <em>abre</em> e as chamadas falham rápido; após <code>resetTimeout</code> ele deixa passar uma sondagem (<em>half-open</em>) e fecha de novo se ela der certo. Nenhum módulo embutido o usa ainda; use em volta de APIs HTTP externas, SMTP ou qualquer dependência que possa travar.",
+      "table": {
+        "headers": [
+          "Opção",
+          "Padrão",
+          "Significado"
+        ],
+        "rows": [
+          [
+            "<code>timeout</code>",
+            "5000 ms",
+            "Chamadas mais lentas que isso contam como falha"
+          ],
+          [
+            "<code>errorThresholdPercentage</code>",
+            "50",
+            "Taxa de falha que abre o circuito"
+          ],
+          [
+            "<code>volumeThreshold</code>",
+            "5",
+            "Mínimo de chamadas antes de avaliar a taxa"
+          ],
+          [
+            "<code>resetTimeout</code>",
+            "30000 ms",
+            "Tempo aberto antes de uma sondagem"
+          ]
+        ]
+      },
+      "items": [
+        "As opções só valem quando o breaker é criado (primeiro <code>fire</code> daquele nome). Chamadas seguintes reutilizam o mesmo.",
+        "Enquanto aberto, <code>fire()</code> rejeita sem chamar sua função. Capture e converta para <code>503</code>, ou registre um <code>fallback()</code>.",
+        "<code>stats(name)</code> retorna os contadores móveis do opossum (disparos, falhas, timeouts, latência).",
+        "Métrica <code>circuit_breaker_state_changes_total{name, state}</code> com <code>open</code>, <code>half_open</code>, <code>close</code>, <code>reject</code>, <code>timeout</code>."
+      ]
+    },
+    "rateLimit": {
+      "title": "Rate limiting",
+      "p1": "O <code>ThrottlerGuard</code> do <code>@nestjs/throttler</code> é registrado globalmente com armazenamento no Redis, então os limites são compartilhados por todas as instâncias da API. Acima do limite a API retorna <code>429</code>.",
+      "table": {
+        "headers": [
+          "Rota",
+          "Limite"
+        ],
+        "rows": [
+          [
+            "Todas as rotas (padrão)",
+            "<code>THROTTLER_LIMIT</code> requisições a cada <code>THROTTLER_TTL</code> ms — 120 por minuto"
+          ],
+          [
+            "<code>POST /api/v1/auth/login</code>",
+            "10 por minuto"
+          ],
+          [
+            "<code>POST /api/v1/auth/register</code>",
+            "5 por minuto"
+          ],
+          [
+            "<code>POST /api/v1/auth/forgot-password</code>",
+            "3 por minuto"
+          ]
+        ]
+      },
+      "proxy": {
+        "title": "IP do cliente atrás de um proxy",
+        "description": "O Fastify roda com <code>trustProxy: true</code>, então o IP do cliente vem de <code>X-Forwarded-For</code>. Só exponha a API através de um proxy que você controla; do contrário clientes podem forjar o header para escapar dos limites."
+      }
+    },
+    "featureFlags": {
+      "title": "Feature flags",
+      "p1": "<code>FeatureFlagService</code> guarda as flags no Redis, então mudanças valem em todas as instâncias na hora e sem deploy. O <code>FeatureFlagsModule</code> é global.",
+      "table": {
+        "headers": [
+          "Chave no Redis",
+          "Consultada quando",
+          "Precedência"
+        ],
+        "rows": [
+          [
+            "<code>feature_flag:{flag}:user:{userId}</code>",
+            "<code>isEnabled(flag, { userId })</code>",
+            "1 — vence se existir"
+          ],
+          [
+            "<code>feature_flag:{flag}:tenant:{tenantId}</code>",
+            "<code>isEnabled(flag, { tenantId })</code>",
+            "2"
+          ],
+          [
+            "<code>feature_flag:{flag}</code>",
+            "Sempre",
+            "3 — ausente significa <strong>desligada</strong>"
+          ]
+        ]
+      },
+      "imports": {
+        "title": "Importe o guard e o decorator das subpastas",
+        "description": "Use <code>guards/feature-flag.guard</code> junto com <code>decorators/require-flag.decorator</code>. O <code>feature-flag.guard.ts</code> antigo na raiz do módulo define seu próprio <code>RequireFlag</code> com outra chave de metadado; misturar os dois faz o guard ignorar a flag. Os valores <code>1</code> e <code>true</code> significam ligada; qualquer outro significa desligada."
+      },
+      "guardScope": {
+        "title": "O guard verifica só a flag global",
+        "description": "<code>FeatureFlagGuard</code> não é global (adicione com <code>@UseGuards</code>) e chama <code>isEnabled(flag)</code> sem usuário. Para rollouts graduais por usuário ou tenant, chame o service dentro do seu handler. Não há endpoint HTTP de administração de flags; ligue e desligue pelo código ou pelo <code>redis-cli</code>."
+      }
+    },
+    "ipBlocking": {
+      "title": "Bloqueio de IP",
+      "p1": "Com <code>NODE_ENV=production</code> ou <code>staging</code>, requisições a rotas inexistentes são registradas por IP pelo <a href=\"/security\">módulo Security</a>, e o <code>BlockedIpGuard</code> (global) rejeita IPs bloqueados com <code>403</code> em todas as rotas. Usuários SUPER podem listar, desbloquear ou resetar IPs em <code>/api/v1/security</code>.",
+      "alert": {
+        "title": "Duas URLs erradas bastam para ser bloqueado",
+        "description": "Um IP é bloqueado na segunda requisição a uma rota que não existe, inclusive erros de digitação (por exemplo <code>/health/liveness</code>). Ao testar um build de produção localmente, desbloqueie-se com <code>POST /api/v1/security/unblock/:ip</code> ou apague a linha da tabela <code>blocked_ips</code>. Com Docker, o IP do cliente costuma ser o gateway da bridge (ex.: <code>192.168.65.1</code>), não <code>127.0.0.1</code>."
+      }
+    }
+  }
+}

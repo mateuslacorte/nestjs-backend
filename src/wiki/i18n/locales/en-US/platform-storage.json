@@ -1,0 +1,139 @@
+{
+  "platformStorage": {
+    "meta": { "title": "File storage - Backend NestJS" },
+    "badge": "Platform · Storage",
+    "hero": {
+      "titlePrefix": "File storage with",
+      "titleHighlight": "MinIO / S3",
+      "subtitle": "<code>FileUploadService</code> stores files in any S3-compatible bucket and hands back a public or presigned URL. It is a building block: you add the HTTP endpoint that fits your feature."
+    },
+    "overview": {
+      "title": "Overview",
+      "p1": "The service lives in <code>src/common/file-upload</code> and wraps the official <code>minio</code> client. It works with MinIO (included in Docker Compose), AWS S3, Cloudflare R2 or any other S3-compatible store.",
+      "items": [
+        "<code>FileUploadModule</code> is <strong>not</strong> global: add it to the <code>imports</code> of the module that needs it.",
+        "No upload route ships with the template; build one as shown below.",
+        "On boot it creates the default bucket if it does not exist (and applies a public-read policy when <code>MINIO_PUBLIC_READ=true</code>). Failures are logged and do not stop startup.",
+        "Uploading to another bucket via <code>bucketName</code> creates that bucket on the fly."
+      ]
+    },
+    "config": {
+      "title": "Configuration",
+      "table": {
+        "headers": [
+          "Variable",
+          "Default",
+          "Description"
+        ],
+        "rows": [
+          [
+            "<code>MINIO_ENDPOINT</code>",
+            "<code>localhost</code>",
+            "Host only, no scheme (<code>minio</code> inside Compose, <code>s3.amazonaws.com</code> for AWS)"
+          ],
+          [
+            "<code>MINIO_PORT</code>",
+            "<code>9000</code>",
+            "API port (<code>443</code> for AWS/R2)"
+          ],
+          [
+            "<code>MINIO_USE_SSL</code>",
+            "<code>false</code>",
+            "<code>true</code> for HTTPS endpoints"
+          ],
+          [
+            "<code>MINIO_ACCESS_KEY</code> / <code>MINIO_SECRET_KEY</code>",
+            "empty",
+            "Credentials. In Compose they also become the MinIO root user and password."
+          ],
+          [
+            "<code>MINIO_BUCKET</code>",
+            "<code>bucket</code>",
+            "Default bucket"
+          ],
+          [
+            "<code>MINIO_PUBLIC_URL</code>",
+            "empty",
+            "Public origin used to build permanent links, e.g. <code>https://files.example.com</code>. Empty → presigned URLs."
+          ],
+          [
+            "<code>MINIO_PUBLIC_READ</code>",
+            "<code>false</code>",
+            "<code>true</code> or <code>1</code> applies an anonymous <code>s3:GetObject</code> policy to buckets the service ensures"
+          ]
+        ]
+      }
+    },
+    "api": {
+      "title": "FileUploadService API",
+      "table": {
+        "headers": [
+          "Method",
+          "Returns",
+          "Notes"
+        ],
+        "rows": [
+          [
+            "<code>uploadFile(buffer, opts?)</code>",
+            "<code>{ fileName, bucketName, etag, url }</code>",
+            "<code>opts</code>: <code>bucketName</code>, <code>fileName</code> (default <code>{uuid}-{timestamp}</code>), <code>contentType</code> (default <code>application/octet-stream</code>), <code>metadata</code>"
+          ],
+          [
+            "<code>getFileUrl(fileName, bucket?, expirySeconds = 604800)</code>",
+            "<code>string</code>",
+            "Public URL when <code>MINIO_PUBLIC_URL</code> is set, otherwise a presigned GET (7 days by default)"
+          ],
+          [
+            "<code>deleteFile(fileName, bucket?)</code>",
+            "<code>void</code>",
+            "Removes the object. Errors are logged and rethrown."
+          ]
+        ]
+      }
+    },
+    "urls": {
+      "title": "Public vs presigned URLs",
+      "table": {
+        "headers": [
+          "Setup",
+          "URL returned",
+          "Good for"
+        ],
+        "rows": [
+          [
+            "<code>MINIO_PUBLIC_URL</code> set + <code>MINIO_PUBLIC_READ=true</code>",
+            "<code>{MINIO_PUBLIC_URL}/{bucket}/{fileName}</code>, never expires",
+            "Avatars, product images, anything public"
+          ],
+          [
+            "<code>MINIO_PUBLIC_URL</code> empty",
+            "Presigned GET, expires after <code>expirySeconds</code> (max 7 days)",
+            "Private documents; generate a fresh link per request"
+          ]
+        ]
+      },
+      "alert": {
+        "title": "Store the fileName, not the URL",
+        "description": "Presigned URLs expire, and public URLs change if you move domains. Persist <code>fileName</code> (and <code>bucketName</code> if you use several) and call <code>getFileUrl()</code> when you return the record. Setting <code>MINIO_PUBLIC_URL</code> without a public-read policy produces links that answer <code>403</code>."
+      }
+    },
+    "upload": {
+      "title": "Accepting uploads over HTTP",
+      "p1": "The API runs on Fastify, so Express' <code>multer</code>/<code>FileInterceptor</code> do not apply. Use <code>@fastify/multipart</code>, which is not installed by default:",
+      "items": [
+        "Validate MIME type and size on the server; never trust the extension sent by the client.",
+        "<code>toBuffer()</code> loads the whole file in memory. For large files use <code>file.file</code> (a stream) with the MinIO client's <code>putObject</code> stream overload.",
+        "Name objects with ids you control (<code>avatars/{userId}.png</code>) instead of the client's filename to avoid path tricks and collisions.",
+        "The default Fastify JSON body limit is 1 MB, so base64 uploads in JSON bodies fail quickly. Prefer multipart."
+      ]
+    },
+    "local": {
+      "title": "Local MinIO (Docker Compose)",
+      "items": [
+        "API: <code>http://localhost:9000</code>. Web console: <a href=\"http://localhost:9001\" target=\"_blank\" rel=\"noopener\">http://localhost:9001</a>.",
+        "Console login uses <code>MINIO_ACCESS_KEY</code> / <code>MINIO_SECRET_KEY</code> from <code>.env.docker</code> (<code>minioadmin</code> / <code>minioadmin</code> when unset).",
+        "Inside Compose the API reaches MinIO at <code>minio:9000</code>, while browsers use <code>localhost:9000</code>. Presigned URLs are signed for the host the API used, so set <code>MINIO_PUBLIC_URL=http://localhost:9000</code> (with public read) if links must open from your browser during local development."
+      ]
+    }
+  }
+}

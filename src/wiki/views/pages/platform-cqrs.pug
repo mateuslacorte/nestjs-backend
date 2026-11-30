@@ -1,0 +1,235 @@
+extends ../layouts/main
+include ../mixins/doc
+
+block content
+  - const ns = 'platformCqrs'
+  +docHero(ns, 'M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4')
+  +docToc(ns, ['overview', 'lifecycle', 'clientContract', 'reads', 'addFlow', 'sagas', 'pitfalls'])
+
+  +docSection(ns, 'overview')
+    +p(ns + '.overview.p1')
+    +table(ns + '.overview.table')
+    +alert('info', ns + '.overview.alert')
+
+  +docSection(ns, 'lifecycle')
+    +p(ns + '.lifecycle.intro')
+    +steps(ns + '.lifecycle.steps')
+    +alert('warning', ns + '.lifecycle.consistency')
+
+  +docSection(ns, 'clientContract')
+    +p(ns + '.clientContract.intro')
+    +h3(ns + '.clientContract.acceptedTitle')
+    +code('HTTP', '202 Accepted').
+      POST #{apiBasePath}/users
+      Authorization: Bearer &lt;access_token&gt;
+
+      HTTP/1.1 202 Accepted
+      { "operationId": "6f1c2a0e-8b0f-4c8e-9a51-2d1f0c3b7a11", "status": "pending" }
+    +h3(ns + '.clientContract.pollTitle')
+    +p(ns + '.clientContract.pollIntro')
+    +code('HTTP', 'GET /operations/:id').
+      GET #{apiBasePath}/operations/6f1c2a0e-8b0f-4c8e-9a51-2d1f0c3b7a11
+      Authorization: Bearer &lt;access_token&gt;
+
+      // pending
+      { "operationId": "6f1c…", "status": "pending", "startedAt": 1764460800000, "updatedAt": 1764460800000 }
+
+      // completed
+      { "operationId": "6f1c…", "status": "completed", "startedAt": 1764460800000,
+        "updatedAt": 1764460800412, "result": { "userId": "c0ffee00-…" } }
+
+      // failed
+      { "operationId": "6f1c…", "status": "failed", "startedAt": 1764460800000,
+        "updatedAt": 1764460870000, "error": "User with this email or username already exists" }
+    +table(ns + '.clientContract.statusTable')
+    +h3(ns + '.clientContract.wsTitle')
+    +p(ns + '.clientContract.wsIntro')
+    +code('JavaScript', 'socket.io-client').
+      import { io } from 'socket.io-client';
+
+      const socket = io('http://localhost:3000', { auth: { token: accessToken } });
+
+      async function createUser(body) {
+        const res = await fetch('/api/v1/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+          body: JSON.stringify(body),
+        });
+        const { operationId } = await res.json();
+
+        return new Promise((resolve) => {
+          const onCreated = (msg) => {
+            if (msg.operationId !== operationId) return;
+            socket.off('user.created', onCreated);
+            resolve(msg.userId);
+          };
+          socket.on('user.created', onCreated);
+        });
+      }
+    +p(ns + '.clientContract.wsTip')
+
+  +docSection(ns, 'reads')
+    +p(ns + '.reads.p1')
+    +code('TypeScript', 'find-user-by-id.handler.ts').
+      @QueryHandler(FindUserByIdQuery)
+      export class FindUserByIdHandler implements IQueryHandler&lt;FindUserByIdQuery, IUser | null&gt; {
+        constructor(
+          private readonly postgresRepo: UserPostgresRepository,
+          private readonly cacheService: CacheService,
+        ) {}
+
+        async execute(query: FindUserByIdQuery): Promise&lt;IUser | null&gt; {
+          return this.cacheService.getOrCompute(
+            `users:findById:${query.id}`,
+            () =&gt; this.postgresRepo.findById(query.id),
+            { freshTtl: 60, staleTtl: 300, namespace: query.tenantId ? `tenant:${query.tenantId}` : 'global' },
+          );
+        }
+      }
+    +bullets(ns + '.reads.items')
+
+  +docSection(ns, 'addFlow')
+    +p(ns + '.addFlow.intro')
+    +h3(ns + '.addFlow.step1')
+    +code('TypeScript', 'commands/create-order.command.ts').
+      import { ICommand } from '@nestjs/cqrs';
+
+      export class CreateOrderCommand implements ICommand {
+        constructor(
+          public readonly dto: CreateOrderDto,
+          public readonly operationId: string,
+          public readonly actorId?: string,
+        ) {}
+      }
+    +h3(ns + '.addFlow.step2')
+    +code('TypeScript', 'events/order-created.event.ts').
+      import { DomainEvent } from '@common/cqrs/domain-event';
+
+      export class OrderCreatedEvent extends DomainEvent {
+        readonly eventName = 'order.created';
+
+        constructor(public readonly order: IOrder, operationId: string, actorId?: string) {
+          super(operationId, actorId); // sets eventId (UUID) and occurredAt
+        }
+      }
+    +h3(ns + '.addFlow.step3')
+    +code('TypeScript', 'commands/handlers/create-order.handler.ts').
+      @CommandHandler(CreateOrderCommand)
+      export class CreateOrderHandler implements ICommandHandler&lt;CreateOrderCommand, IOrder&gt; {
+        constructor(
+          private readonly mongoRepo: OrderMongoRepository,
+          private readonly eventBus: EventBus,
+          private readonly opStatus: OperationStatusService,
+        ) {}
+
+        async execute(command: CreateOrderCommand): Promise&lt;IOrder&gt; {
+          await this.opStatus.pending(command.operationId);
+          try {
+            const order = await this.mongoRepo.create(command.dto);
+            this.eventBus.publish(new OrderCreatedEvent(order, command.operationId, command.actorId));
+            return order;
+          } catch (err) {
+            await this.opStatus.fail(command.operationId, (err as Error).message);
+            throw err;
+          }
+        }
+      }
+    +h3(ns + '.addFlow.step4')
+    +code('TypeScript', 'events/handlers/order-created.handler.ts').
+      const HANDLER_KEY = 'OrderCreatedEvent:syncToPostgres';
+
+      @EventsHandler(OrderCreatedEvent)
+      export class OrderCreatedHandler implements IEventHandler&lt;OrderCreatedEvent&gt;, OnModuleInit {
+        constructor(
+          private readonly postgresRepo: OrderPostgresRepository,
+          private readonly dlq: DlqService,
+          private readonly outbox: OutboxService,
+          private readonly cache: CacheService,
+          private readonly opStatus: OperationStatusService,
+        ) {}
+
+        onModuleInit() {
+          // Retries come back through the same code path
+          this.dlq.registerHandler(HANDLER_KEY, async (payload) =&gt; {
+            const { order, operationId, actorId } = payload as OrderCreatedEvent;
+            await this.project(order, operationId, actorId);
+            await this.opStatus.complete(operationId, { orderId: order.id });
+          }, {
+            onPermanentFailure: async (payload) =&gt;
+              this.opStatus.fail((payload as OrderCreatedEvent).operationId, 'Projection failed after retries'),
+          });
+        }
+
+        async handle(event: OrderCreatedEvent) {
+          try {
+            await this.project(event.order, event.operationId, event.actorId);
+            await this.opStatus.complete(event.operationId, { orderId: event.order.id });
+          } catch {
+            await this.dlq.push(HANDLER_KEY, { order: event.order, operationId: event.operationId, actorId: event.actorId });
+          }
+        }
+
+        private async project(order: IOrder, operationId: string, actorId?: string) {
+          await this.postgresRepo.upsert(order);                         // idempotent
+          await this.cache.delPattern(`swr:*:orders:findById:${order.id}`);
+          await this.outbox.publish({
+            aggregateType: 'Order',
+            aggregateId: order.id,
+            eventType: 'order.created',
+            payload: {
+              channel: WS_CHANNEL_DOMAIN,                                // 'pubsub:events:domain'
+              message: { event: 'order.created', operationId, targetUserId: actorId, payload: { orderId: order.id } },
+            },
+          });
+        }
+      }
+    +h3(ns + '.addFlow.step5')
+    +code('TypeScript', 'orders.module.ts').
+      @Module({
+        imports: [CqrsModule, MongooseModule.forFeature([...]), TypeOrmModule.forFeature([OrderEntity])],
+        controllers: [OrdersController],
+        providers: [
+          OrdersService, OrderMongoRepository, OrderPostgresRepository,
+          CreateOrderHandler,      // command handlers
+          OrderCreatedHandler,     // event handlers
+          // DlqService, OutboxService, CacheService, OperationStatusService, BulkheadService are global
+        ],
+      })
+      export class OrdersModule {}
+    +h3(ns + '.addFlow.step6')
+    +code('TypeScript', 'orders.service.ts + orders.controller.ts').
+      // orders.service.ts
+      async create(dto: CreateOrderDto, actorId?: string) {
+        const operationId = randomUUID();
+        await this.bulkhead.execute(() =&gt;
+          this.commandBus.execute(new CreateOrderCommand(dto, operationId, actorId)),
+        );
+        return { operationId, status: 'pending' as const };
+      }
+
+      // orders.controller.ts
+      @Post()
+      @HttpCode(HttpStatus.ACCEPTED)
+      create(@Body() dto: CreateOrderDto, @Req() req: AppRequest) {
+        return this.ordersService.create(dto, req.user?.id);
+      }
+
+  +docSection(ns, 'sagas')
+    +p(ns + '.sagas.p1')
+    +code('TypeScript', 'sagas/user-registration.saga.ts').
+      @Injectable()
+      export class UserRegistrationSaga {
+        @Saga()
+        userRegistration = (events$: Observable&lt;unknown&gt;): Observable&lt;ICommand&gt; =&gt;
+          events$.pipe(
+            ofType(UserCreatedEvent),
+            map((event) =&gt; new SendWelcomeEmailCommand(event.user.id!, event.user.email, event.operationId)),
+          );
+      }
+    +bullets(ns + '.sagas.items')
+
+  +docSection(ns, 'pitfalls')
+    +alert('warning', ns + '.pitfalls.swallowed')
+    +alert('warning', ns + '.pitfalls.idempotency')
+    +alert('info', ns + '.pitfalls.await')
+    +alert('info', ns + '.pitfalls.bulkhead')

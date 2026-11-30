@@ -119,6 +119,79 @@ describe('EnableCache', () => {
     await expect(repo.findById('1')).resolves.toEqual({ id: '1' });
   });
 
+  describe('with the real companion decorators', () => {
+    it('honors @CacheTTL placed below @EnableCache', async () => {
+      class UserPostgresRepository {
+        cacheService = cacheService;
+
+        @EnableCache()
+        @CacheTTL(42)
+        async findById(id: string) {
+          return { id };
+        }
+      }
+
+      await new UserPostgresRepository().findById('1');
+      expect(cacheService.set).toHaveBeenCalledWith(expect.any(String), { id: '1' }, 42);
+    });
+
+    it('honors @CacheTTL placed above @EnableCache', async () => {
+      class UserPostgresRepository {
+        cacheService = cacheService;
+
+        @CacheTTL(7)
+        @EnableCache()
+        async findById(id: string) {
+          return { id };
+        }
+      }
+
+      await new UserPostgresRepository().findById('1');
+      expect(cacheService.set).toHaveBeenCalledWith(expect.any(String), { id: '1' }, 7);
+    });
+
+    it('honors @NoCache', async () => {
+      class UserPostgresRepository {
+        cacheService = cacheService;
+
+        @EnableCache()
+        @NoCache()
+        async findById(id: string) {
+          return { id };
+        }
+      }
+
+      await expect(new UserPostgresRepository().findById('1')).resolves.toEqual({ id: '1' });
+      expect(cacheService.get).not.toHaveBeenCalled();
+      expect(cacheService.set).not.toHaveBeenCalled();
+    });
+
+    it('honors @CacheKey and @CacheInvalidate', async () => {
+      class UserPostgresRepository {
+        cacheService = cacheService;
+
+        @EnableCache()
+        @CacheKey('active')
+        async listActive(page: number) {
+          return [page];
+        }
+
+        @EnableCache()
+        @CacheInvalidate('typeorm:users:active:*')
+        async archiveAll() {
+          return true;
+        }
+      }
+
+      const repo = new UserPostgresRepository();
+      await repo.listActive(2);
+      expect(cacheService.generateKey).toHaveBeenCalledWith('typeorm:users', 'active', 2);
+
+      await repo.archiveAll();
+      expect(cacheService.delPattern).toHaveBeenCalledWith('typeorm:users:active:*');
+    });
+  });
+
   it('skips cache when NoCache metadata is on the prototype property', async () => {
     class UserPostgresRepository {
       cacheService = cacheService;

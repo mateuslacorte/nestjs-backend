@@ -1,4 +1,5 @@
 extends ../layouts/main
+include ../mixins/doc
 
 block content
   .mb-12
@@ -22,7 +23,7 @@ block content
           h3(class="font-semibold text-indigo-900 mb-3")= t('users.overview.persistence.title')
           ul.space-y-2.text-sm.text-indigo-800
             each item in tm('users.overview.persistence.items')
-              li • #{item}
+              li.doc • !{item}
         div.p-6.bg-purple-50.rounded-lg.border.border-purple-200
           h3(class="font-semibold text-purple-900 mb-3")= t('users.overview.surfaces.title')
           ul.space-y-2.text-sm.text-purple-800
@@ -111,7 +112,7 @@ block content
   section.mb-12
     h2(class="text-2xl font-bold text-gray-900 mb-6")= t('users.rest.title')
     .bg-white.rounded-xl.border.border-gray-200.p-8
-      p(class="text-gray-700 mb-6")= t('users.rest.intro')
+      p(class="doc text-gray-700 mb-6")!= t('users.rest.intro')
 
       .flow-step.mb-6(data-step="1")
         h3(class="font-semibold text-gray-900 mb-2")= t('users.rest.create.title')
@@ -189,6 +190,16 @@ block content
               DELETE #{apiBasePath}/users/:id
               #{t('users.samples.bearer')}
 
+  +docSection('users', 'async')
+    +p('users.async.p1')
+    +code('HTTP', '202 Accepted').
+      HTTP/1.1 202 Accepted
+      { "operationId": "6f1c2a0e-8b0f-4c8e-9a51-2d1f0c3b7a11", "status": "pending" }
+
+      GET #{apiBasePath}/operations/6f1c2a0e-8b0f-4c8e-9a51-2d1f0c3b7a11
+      → { "status": "completed", "result": { "userId": "…" }, … }
+    +bullets('users.async.items')
+
   section.mb-12
     h2(class="text-2xl font-bold text-gray-900 mb-6")= t('users.graphql.title')
     .bg-white.rounded-xl.border.border-gray-200.p-8
@@ -206,14 +217,17 @@ block content
           .code-content
             pre.
               query {
-                users {
-                  id
-                  username
-                  firstName
-                  lastName
-                  email
-                  isActive
-                  roles
+                users(limit: 20, q: "jane", isActive: true) {   # cursor: nextCursor from the previous page
+                  items {
+                    id
+                    username
+                    firstName
+                    lastName
+                    email
+                    isActive
+                    roles
+                  }
+                  nextCursor
                 }
               }
 
@@ -277,13 +291,8 @@ block content
                   isActive: true
                   roles: [ADMIN, MANAGER]
                 }) {
-                  id
-                  username
-                  firstName
-                  lastName
-                  email
-                  isActive
-                  roles
+                  operationId
+                  status        # "pending" — poll GET /api/v1/operations/:operationId
                 }
               }
 
@@ -303,11 +312,8 @@ block content
                     roles: [USER]
                   }
                 ) {
-                  id
-                  username
-                  email
-                  isActive
-                  roles
+                  operationId
+                  status
                 }
               }
 
@@ -321,9 +327,8 @@ block content
             pre.
               mutation {
                 removeUser(id: "00000000-0000-0000-0000-000000000001") {
-                  id
-                  username
-                  email
+                  operationId
+                  status
                 }
               }
 

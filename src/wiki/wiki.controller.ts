@@ -101,6 +101,150 @@ export class WikiController {
         );
     }
 
+    @Get('backend/environment')
+    getBackendEnvironment(
+        @Req() req: AppRequest,
+        @Res() reply: AppReply,
+        @Query('lang') lang?: string,
+    ) {
+        return this.wikiRender.renderPage(
+            req,
+            reply,
+            lang,
+            'pages/backend-environment',
+            'backendEnvironment',
+            'backend-environment',
+        );
+    }
+
+    @Get('platform')
+    getPlatform(
+        @Req() req: AppRequest,
+        @Res() reply: AppReply,
+        @Query('lang') lang?: string,
+    ) {
+        return this.wikiRender.renderPage(
+            req,
+            reply,
+            lang,
+            'pages/platform',
+            'platform',
+            'platform',
+        );
+    }
+
+    @Get('platform/cqrs')
+    getPlatformCqrs(
+        @Req() req: AppRequest,
+        @Res() reply: AppReply,
+        @Query('lang') lang?: string,
+    ) {
+        return this.wikiRender.renderPage(
+            req,
+            reply,
+            lang,
+            'pages/platform-cqrs',
+            'platformCqrs',
+            'platform-cqrs',
+        );
+    }
+
+    @Get('platform/cache')
+    getPlatformCache(
+        @Req() req: AppRequest,
+        @Res() reply: AppReply,
+        @Query('lang') lang?: string,
+    ) {
+        return this.wikiRender.renderPage(
+            req,
+            reply,
+            lang,
+            'pages/platform-cache',
+            'platformCache',
+            'platform-cache',
+        );
+    }
+
+    @Get('platform/messaging')
+    getPlatformMessaging(
+        @Req() req: AppRequest,
+        @Res() reply: AppReply,
+        @Query('lang') lang?: string,
+    ) {
+        return this.wikiRender.renderPage(
+            req,
+            reply,
+            lang,
+            'pages/platform-messaging',
+            'platformMessaging',
+            'platform-messaging',
+        );
+    }
+
+    @Get('platform/resilience')
+    getPlatformResilience(
+        @Req() req: AppRequest,
+        @Res() reply: AppReply,
+        @Query('lang') lang?: string,
+    ) {
+        return this.wikiRender.renderPage(
+            req,
+            reply,
+            lang,
+            'pages/platform-resilience',
+            'platformResilience',
+            'platform-resilience',
+        );
+    }
+
+    @Get('platform/observability')
+    getPlatformObservability(
+        @Req() req: AppRequest,
+        @Res() reply: AppReply,
+        @Query('lang') lang?: string,
+    ) {
+        return this.wikiRender.renderPage(
+            req,
+            reply,
+            lang,
+            'pages/platform-observability',
+            'platformObservability',
+            'platform-observability',
+        );
+    }
+
+    @Get('platform/storage')
+    getPlatformStorage(
+        @Req() req: AppRequest,
+        @Res() reply: AppReply,
+        @Query('lang') lang?: string,
+    ) {
+        return this.wikiRender.renderPage(
+            req,
+            reply,
+            lang,
+            'pages/platform-storage',
+            'platformStorage',
+            'platform-storage',
+        );
+    }
+
+    @Get('platform/utilities')
+    getPlatformUtilities(
+        @Req() req: AppRequest,
+        @Res() reply: AppReply,
+        @Query('lang') lang?: string,
+    ) {
+        return this.wikiRender.renderPage(
+            req,
+            reply,
+            lang,
+            'pages/platform-utilities',
+            'platformUtilities',
+            'platform-utilities',
+        );
+    }
+
     @Get('auth')
     getAuth(
         @Req() req: AppRequest,

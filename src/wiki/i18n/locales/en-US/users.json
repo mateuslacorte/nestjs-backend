@@ -1,8 +1,6 @@
 {
   "users": {
-    "meta": {
-      "title": "Users - Backend NestJS"
-    },
+    "meta": { "title": "Users - Backend NestJS" },
     "badge": "Users module",
     "hero": {
       "titlePrefix": "User",
@@ -15,16 +13,16 @@
       "persistence": {
         "title": "Persistence",
         "items": [
-          "TypeORM entity (PostgreSQL) — active store used by UsersService",
-          "Mongoose schema (MongoDB) — dual-ready; repository registered but not injected into the service",
-          "Cache invalidation with the typeorm:users:user:* / mongoose:users:user:* patterns on writes"
+          "MongoDB (Mongoose) — write model: create, update and delete happen here first",
+          "PostgreSQL (TypeORM) — read model: every query reads here, kept in sync by event handlers",
+          "Reads by id go through a stale-while-revalidate cache (<code>swr:*:users:findById:{id}</code>), cleared after each write — see <a href=\"/platform/cqrs\">CQRS & async writes</a>"
         ]
       },
       "surfaces": {
         "title": "Surfaces",
         "items": [
-          "REST under the API prefix /users — JWT + roles required by the route",
-          "GraphQL — same operations, JWT + roles required by the operation",
+          "REST under the API prefix /users — JWT + SUPER role",
+          "GraphQL — same operations, JWT + SUPER role",
           "No @Public() endpoints in this module"
         ]
       }
@@ -81,40 +79,40 @@
     },
     "rest": {
       "title": "REST API",
-      "intro": "API global prefix: use a Bearer JWT from a user that has the roles required by the routes.",
+      "intro": "All routes require a Bearer JWT of a user with the <code>super</code> role. Writes are asynchronous: they return <strong>202</strong> with an <code>operationId</code> (see below).",
       "create": {
         "title": "Create user",
-        "description": "Creates a user. Conflict (409) if email or username already exists.",
+        "description": "Writes the user to MongoDB and returns 202 with an operationId. A duplicate email or username fails immediately with 409.",
         "codeHeader": { "label": "HTTP Request", "context": "POST" }
       },
       "list": {
         "title": "List users",
-        "description": "Returns all users.",
+        "description": "Cursor pagination: query params cursor (nextCursor from the previous page), limit (default 50, max 100), q (searches email, username, first and last name) and isActive. Returns { items, nextCursor }.",
         "codeHeader": { "label": "HTTP Request", "context": "GET" }
       },
       "get": {
         "title": "Get by ID",
-        "description": "Returns a user by UUID.",
+        "description": "Returns a user by UUID (password omitted), or 404. Served from the SWR cache.",
         "codeHeader": { "label": "HTTP Request", "context": "GET :id" }
       },
       "update": {
         "title": "Update",
-        "description": "Partial update. Re-hashes password if sent and not already Argon2.",
+        "description": "Partial update. Re-hashes the password if sent and not already Argon2. Returns 202 with an operationId; 404 if the user does not exist.",
         "codeHeader": { "label": "HTTP Request", "context": "PATCH" }
       },
       "delete": {
         "title": "Delete",
-        "description": "Removes the user and returns a snapshot.",
+        "description": "Deletes the user and revokes their sessions (via saga). Returns 202 with an operationId.",
         "codeHeader": { "label": "HTTP Request", "context": "DELETE" }
       }
     },
     "graphql": {
       "title": "GraphQL",
-      "description": "Operations on the app GraphQL path. Send Authorization: Bearer &lt;token&gt;. The schema exposes the Role enum. Returned fields: id, username, firstName, lastName, email, isActive, roles (password is not exposed).",
+      "description": "Operations on the app GraphQL path, SUPER role required. Send Authorization: Bearer &lt;token&gt;. Queries return UserModel fields (id, username, firstName, lastName, email, isActive, roles; password is never exposed). Mutations are asynchronous and return { operationId, status } like the REST writes.",
       "queries": {
         "title": "Queries",
         "users": {
-          "title": "users — list all",
+          "title": "users — search with cursor pagination",
           "codeHeader": { "label": "GraphQL", "context": "query users" }
         },
         "user": {
@@ -145,10 +143,11 @@
     "businessRules": {
       "title": "Business rules",
       "items": [
-        "Unique email and username (ConflictException)",
-        "Argon2id with ARGON2_* env; skip re-hash if value is already Argon2",
-        "Helpers: updateRoles, addRole, removeRole, replaceRole (typed with Role)",
-        "Cache @EnableCache / @CacheTTL(1800) on create, findAll, update, remove; @NoCache on point finders"
+        "Unique email and username, checked in MongoDB inside the request (409 ConflictException)",
+        "Argon2id with ARGON2_* env; a value that is already an Argon2 hash is not re-hashed",
+        "Every write runs inside the bulkhead (503 when 50 commands are already in flight)",
+        "Repositories use @EnableCache(): reads are cached for REDIS_TTL and write methods clear typeorm:users:* / mongoose:users:*",
+        "Deleting a user triggers UserDeletionSaga → RevokeUserSessionsCommand; creating one triggers the welcome email"
       ]
     },
     "authVsUsers": {
@@ -191,6 +190,16 @@
       "bearer": "Authorization: Bearer <access_token>",
       "createBody": "roles optional — Role enum values only",
       "strongPassword": "Strong password required"
+    },
+    "async": {
+      "title": "Asynchronous writes",
+      "p1": "<code>POST</code>, <code>PATCH</code> and <code>DELETE</code> (and the GraphQL mutations) write to MongoDB, then return before PostgreSQL is updated. Confirm the outcome before reading the user back:",
+      "items": [
+        "Poll <code>GET /api/v1/operations/:operationId</code> until <code>status</code> is <code>completed</code> or <code>failed</code> (entries expire after 24 h).",
+        "Or listen on the WebSocket for <code>user.created</code>, <code>user.updated</code> or <code>user.deleted</code>; the payload carries the same <code>operationId</code>.",
+        "Events go only to the sockets of the admin who made the change (the controller and resolver pass <code>@CurrentUserId()</code> as <code>actorId</code>).",
+        "A <code>GET /users/:id</code> right after the 202 may still return 404 or old data. Full lifecycle: <a href=\"/platform/cqrs\">CQRS & async writes</a>."
+      ]
     }
   }
 }

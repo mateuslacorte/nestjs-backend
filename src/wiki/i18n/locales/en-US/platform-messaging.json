@@ -1,0 +1,179 @@
+{
+  "platformMessaging": {
+    "meta": { "title": "Outbox, Pub/Sub & DLQ - Backend NestJS" },
+    "badge": "Platform · Messaging",
+    "hero": {
+      "titlePrefix": "Reliable",
+      "titleHighlight": "messaging",
+      "subtitle": "The <strong>transactional outbox</strong> makes sure events leave after a commit, <strong>Redis Pub/Sub</strong> fans them out to every API instance and WebSocket client, and a <strong>Kafka dead-letter queue</strong> retries event handlers that failed."
+    },
+    "overview": {
+      "title": "Three mechanisms, three jobs",
+      "p1": "They solve different failure modes, so the users module uses all three. Kafka is only used for the DLQ; real-time fan-out goes through Redis.",
+      "table": {
+        "headers": [
+          "Mechanism",
+          "Guarantee",
+          "Use it for",
+          "Service"
+        ],
+        "rows": [
+          [
+            "Outbox",
+            "At-least-once, only after the DB write commits",
+            "Anything that must not be lost or sent for a rolled-back write",
+            "<code>OutboxService</code>"
+          ],
+          [
+            "Redis Pub/Sub",
+            "At-most-once, instant, all instances",
+            "Cross-instance notifications, WebSocket push",
+            "<code>RedisPubSubService</code>"
+          ],
+          [
+            "Kafka DLQ",
+            "Retries with exponential backoff, then parks the message",
+            "Event handlers that touch a flaky dependency (DB projection, external API)",
+            "<code>DlqService</code>"
+          ]
+        ]
+      },
+      "flow": [
+        "Your handler writes the data and an outbox row (ideally in the same transaction).",
+        "<code>OutboxRelayService</code> polls pending rows every 500 ms and publishes <code>payload.message</code> to the Redis channel <code>payload.channel</code>.",
+        "Every API instance receives the message; <code>WebsocketService</code> pushes it to the right sockets.",
+        "If the handler itself failed before step 1, it pushed the payload to the DLQ, which calls it again later."
+      ]
+    },
+    "outbox": {
+      "title": "Transactional outbox",
+      "p1": "<code>OutboxService.publish(input, entityManager?)</code> inserts a <code>pending</code> row into the PostgreSQL table <code>outbox_entries</code>. Pass the <code>EntityManager</code> of your transaction so the event is committed or rolled back together with the data. <code>publishMongo(input, session?)</code> does the same in the MongoDB collection <code>outbox_events</code>. <code>OutboxModule</code> is global.",
+      "payloadShape": {
+        "title": "The relay expects payload = { channel, message }",
+        "description": "The relay publishes <code>payload.message</code> to Redis channel <code>payload.channel</code>. <code>message</code> must be a <code>PubSubMessage</code>: <code>{ event, operationId, payload, targetUserId? }</code>. A payload without <code>channel</code> cannot be published and ends up <code>failed</code> after 3 retries."
+      },
+      "relayTitle": "How the relay behaves",
+      "relayTable": {
+        "headers": [
+          "Setting",
+          "Value"
+        ],
+        "rows": [
+          [
+            "Poll interval",
+            "500 ms (self-rescheduling, never overlaps)"
+          ],
+          [
+            "Batch",
+            "Up to 100 oldest <code>pending</code> rows per store (Postgres and Mongo)"
+          ],
+          [
+            "Retries",
+            "3; then <code>status = failed</code>"
+          ],
+          [
+            "Cleanup",
+            "Every hour, <code>failed</code> rows older than 7 days are deleted"
+          ],
+          [
+            "Metrics",
+            "<code>outbox_published_total{store}</code>, <code>outbox_failed_total{store}</code>"
+          ],
+          [
+            "Multiple instances",
+            "Every instance runs the relay; delivery is at-least-once, so consumers may see duplicates"
+          ]
+        ]
+      },
+      "tuning": "The relay reads <code>outbox.relayIntervalMs</code>, <code>outbox.cleanupIntervalMs</code> and <code>outbox.failedTtlMs</code> from <code>ConfigService</code>. No <code>outbox</code> config namespace is registered by default, so the defaults above apply; add a <code>registerAs('outbox', …)</code> config file if you need to tune them."
+    },
+    "pubsub": {
+      "title": "Redis Pub/Sub",
+      "p1": "<code>RedisPubSubService</code> uses the shared Redis client to publish and a dedicated connection to subscribe. Every API instance subscribed to a channel receives every message, which is what makes WebSocket push work behind a load balancer.",
+      "domainTitle": "The built-in domain channel",
+      "domainItems": [
+        "Channel: <code>pubsub:events:domain</code> (exported as <code>WS_CHANNEL_DOMAIN</code>).",
+        "<code>WebsocketService</code> subscribes on boot. With <code>targetUserId</code> it calls <code>sendToUser()</code> (all sockets of that user); without it, it broadcasts to everyone.",
+        "The client receives the event name from <code>message.event</code> and a body of <code>{ operationId, ...message.payload }</code>.",
+        "Publish to it through the outbox, not directly, when the event follows a database write."
+      ],
+      "fireAndForget": {
+        "title": "Pub/Sub does not store messages",
+        "description": "Instances that are down, restarting or not yet subscribed miss the message. Use the outbox for delivery after a commit, and the <a href=\"/platform/cqrs#clientContract\">operation status endpoint</a> as the durable source of truth for clients."
+      }
+    },
+    "dlq": {
+      "title": "Dead-letter queue (Kafka)",
+      "p1": "<code>DlqService</code> retries failed work through two Kafka topics. Register a retry handler under a unique key in <code>onModuleInit</code>, and push the payload from your <code>catch</code> block. <code>DlqModule</code> is global.",
+      "table": {
+        "headers": [
+          "API / setting",
+          "Details"
+        ],
+        "rows": [
+          [
+            "<code>registerHandler(key, handler, { onPermanentFailure? })</code>",
+            "Handler called on each retry with the parsed payload. <code>onPermanentFailure</code> runs once after the last attempt (e.g. mark the operation <code>failed</code>)."
+          ],
+          [
+            "<code>push(key, payload, { maxAttempts?, delayMs? })</code>",
+            "Defaults: <code>maxAttempts = 3</code>, first retry after <code>delayMs = 10 000</code> ms. Payload must be JSON-serializable."
+          ],
+          [
+            "Topics",
+            "<code>dlq.events</code> (retry queue) and <code>dlq.dead</code> (parking lot). Created on boot with 1 partition if missing."
+          ],
+          [
+            "Consumer group",
+            "<code>nestjs-dlq</code>, manual offset commits"
+          ],
+          [
+            "Dead reasons",
+            "Max attempts reached, no handler registered for the key, unparseable payload. Headers <code>deadReason</code> and <code>deadAt</code> are added."
+          ],
+          [
+            "Metric",
+            "<code>dlq_message_outcomes_total{handler, outcome}</code> with <code>pushed</code>, <code>retry</code>, <code>recovered</code>, <code>dead</code>"
+          ]
+        ]
+      },
+      "scheduleTitle": "Retry schedule",
+      "schedule": "With the defaults a payload is retried about 10 s after the push, then 20 s and 40 s after each failure (<code>10 s × 2<sup>attempt</sup></code>). With <code>maxAttempts = 3</code> the third failure moves it to <code>dlq.dead</code>. Messages that are not due yet are re-enqueued immediately instead of sleeping, so one slow retry never blocks the partition.",
+      "inactive": {
+        "title": "If Kafka is down at boot, the DLQ is inactive",
+        "description": "The connection is attempted once in <code>onModuleInit</code>. If it fails the app still starts, logs <code>Kafka DLQ failed to connect — DLQ is inactive</code>, and every <code>push()</code> is <strong>dropped</strong> with an error log. Watch for that line, and restart the API after Kafka is back."
+      },
+      "idempotent": {
+        "title": "Handlers run more than once",
+        "description": "A retry replays the same payload. Make the handler idempotent (upserts, \"already done\" checks) and keep the payload self-contained: the retry runs in another request context, without the original user or correlation id."
+      }
+    },
+    "operate": {
+      "title": "Operating it",
+      "table": {
+        "headers": [
+          "Question",
+          "Where to look"
+        ],
+        "rows": [
+          [
+            "Are events piling up?",
+            "<code>outbox_entries</code> rows with <code>status = 'pending'</code>; Prometheus <code>outbox_published_total</code> flat while writes happen"
+          ],
+          [
+            "Did something fail permanently?",
+            "<code>outbox_failed_total</code>, <code>dlq_message_outcomes_total{outcome=\"dead\"}</code>, topic <code>dlq.dead</code>"
+          ],
+          [
+            "Are WebSocket clients receiving events?",
+            "<code>redis-cli SUBSCRIBE pubsub:events:domain</code>, API debug logs <code>WS push [...]</code>"
+          ],
+          [
+            "How do I replay a dead letter?",
+            "There is no built-in tool. Re-produce the message to <code>dlq.events</code> (Kafka UI → Produce) with headers <code>handlerKey</code>, <code>attempts=0</code>, <code>maxAttempts</code>, <code>nextRetryAt=0</code>."
+          ]
+        ]
+      }
+    }
+  }
+}

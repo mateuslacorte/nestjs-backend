@@ -108,14 +108,18 @@ export function EnableCache() {
 
     const originalMethod = descriptor.value as (...args: unknown[]) => Promise<unknown>;
     const className = (target as { constructor: { name: string } }).constructor.name;
-    descriptor.value = async function (...args: unknown[]) {
+    const wrapped = async function (this: unknown, ...args: unknown[]) {
       const cacheService: CacheService | undefined = (this as { cacheService?: CacheService }).cacheService;
 
       if (!cacheService) {
         return originalMethod.apply(this, args);
       }
 
+      // SetMetadata-based decorators (@CacheTTL, @NoCache, …) store metadata on the
+      // method function: the original one when applied below @EnableCache, this wrapper when above.
       const meta = (key: string) =>
+        Reflect.getMetadata(key, wrapped) ??
+        Reflect.getMetadata(key, originalMethod) ??
         Reflect.getMetadata(key, target, propertyName) ??
         Reflect.getMetadata(key, (target as { constructor: { prototype: object } }).constructor.prototype, propertyName);
 
@@ -173,6 +177,7 @@ export function EnableCache() {
       }
       return result;
     };
+    descriptor.value = wrapped;
 
     return descriptor;
   };

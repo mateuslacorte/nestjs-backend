@@ -52,6 +52,7 @@ export class WikiRenderService {
             pathOnly === '/api' ||
             pathOnly.startsWith('/api/') ||
             pathOnly === '/health' ||
+            pathOnly === '/metrics' ||
             pathOnly === graphqlPath ||
             pathOnly.startsWith(`${graphqlPath}/`) ||
             pathOnly.startsWith('/swagger')

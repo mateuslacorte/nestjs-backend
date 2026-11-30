@@ -1,0 +1,109 @@
+extends ../layouts/main
+include ../mixins/doc
+
+block content
+  - const ns = 'platformMessaging'
+  +docHero(ns, 'M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z')
+  +docToc(ns, ['overview', 'outbox', 'pubsub', 'dlq', 'operate'])
+
+  +docSection(ns, 'overview')
+    +p(ns + '.overview.p1')
+    +table(ns + '.overview.table')
+    +steps(ns + '.overview.flow')
+
+  +docSection(ns, 'outbox')
+    +p(ns + '.outbox.p1')
+    +code('TypeScript', 'inside a TypeORM transaction').
+      await this.dataSource.transaction(async (manager) =&gt; {
+        await manager.save(OrderEntity, order);
+
+        // Same transaction: the row is committed only if the order is
+        await this.outbox.publish({
+          aggregateType: 'Order',
+          aggregateId: order.id,
+          eventType: 'order.shipped',
+          payload: {
+            channel: WS_CHANNEL_DOMAIN,              // 'pubsub:events:domain'
+            message: {
+              event: 'order.shipped',                // WebSocket event name
+              operationId,
+              targetUserId: order.customerId,        // omit to broadcast to everyone
+              payload: { orderId: order.id },
+            },
+          },
+        }, manager);
+      });
+
+      // MongoDB variant (optional ClientSession for a Mongo transaction)
+      await this.outbox.publishMongo({ ...sameInput }, session);
+    +alert('warning', ns + '.outbox.payloadShape')
+    +h3(ns + '.outbox.relayTitle')
+    +table(ns + '.outbox.relayTable')
+    +p(ns + '.outbox.tuning')
+
+  +docSection(ns, 'pubsub')
+    +p(ns + '.pubsub.p1')
+    +code('TypeScript', 'subscribe in any provider').
+      @Injectable()
+      export class InventoryListener implements OnModuleInit {
+        constructor(private readonly pubSub: RedisPubSubService) {}   // PubSubModule is global
+
+        async onModuleInit() {
+          await this.pubSub.subscribe('pubsub:events:inventory', (msg) =&gt; {
+            // msg: { event, operationId, payload, targetUserId? }
+            console.log(`inventory event ${msg.event}`, msg.payload);
+          });
+        }
+      }
+
+      // publish (fire-and-forget, reaches every API instance)
+      await this.pubSub.publish('pubsub:events:inventory', {
+        event: 'stock.low', operationId: randomUUID(), payload: { sku: 'A-1', qty: 2 },
+      });
+    +h3(ns + '.pubsub.domainTitle')
+    +bullets(ns + '.pubsub.domainItems')
+    +alert('warning', ns + '.pubsub.fireAndForget')
+
+  +docSection(ns, 'dlq')
+    +p(ns + '.dlq.p1')
+    +code('TypeScript', 'event handler').
+      const HANDLER_KEY = 'OrderShippedEvent:notifyCarrier';
+
+      onModuleInit() {
+        this.dlq.registerHandler(
+          HANDLER_KEY,
+          async (payload) =&gt; this.notifyCarrier(payload as ShipmentPayload),   // retry path
+          { onPermanentFailure: async (payload) =&gt; this.alertOps(payload) },   // after last attempt
+        );
+      }
+
+      async handle(event: OrderShippedEvent) {
+        try {
+          await this.notifyCarrier(event.shipment);
+        } catch {
+          await this.dlq.push(HANDLER_KEY, event.shipment, { maxAttempts: 5, delayMs: 5_000 });
+        }
+      }
+    +table(ns + '.dlq.table')
+    +h3(ns + '.dlq.scheduleTitle')
+    +p(ns + '.dlq.schedule')
+    +alert('error', ns + '.dlq.inactive')
+    +alert('info', ns + '.dlq.idempotent')
+
+  +docSection(ns, 'operate')
+    +table(ns + '.operate.table')
+    +code('SQL / Bash', 'inspect').
+      -- Outbox backlog / failures (PostgreSQL)
+      SELECT status, count(*) FROM outbox_entries GROUP BY status;
+      SELECT id, "eventType", retries, "createdAt" FROM outbox_entries
+       WHERE status = 'failed' ORDER BY "createdAt" DESC LIMIT 20;
+
+      -- Retry failed outbox rows
+      UPDATE outbox_entries SET status = 'pending', retries = 0 WHERE status = 'failed';
+
+      # Watch domain events live
+      redis-cli -a "$REDIS_PASSWORD" SUBSCRIBE pubsub:events:domain
+
+      # Read dead letters (Kafka UI: http://localhost:8088 → Topics → dlq.dead)
+      docker exec nestjs-backend-kafka /opt/kafka/bin/kafka-console-consumer.sh \
+        --bootstrap-server localhost:9092 --topic dlq.dead --from-beginning --property print.headers=true

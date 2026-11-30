@@ -1,0 +1,179 @@
+{
+  "platformResilience": {
+    "meta": { "title": "Resilience & feature flags - Backend NestJS" },
+    "badge": "Platform · Resilience",
+    "hero": {
+      "titlePrefix": "Resilience and",
+      "titleHighlight": "feature flags",
+      "subtitle": "Keep one slow dependency or one noisy client from taking the API down, and ship features behind runtime switches."
+    },
+    "overview": {
+      "title": "At a glance",
+      "table": {
+        "headers": [
+          "Protection",
+          "Scope",
+          "Fails with",
+          "Configured by"
+        ],
+        "rows": [
+          [
+            "<a href=\"#bulkhead\">Bulkhead</a>",
+            "Concurrent calls per process",
+            "<code>503</code> Service is at capacity",
+            "Code (limit 50)"
+          ],
+          [
+            "<a href=\"#circuitBreaker\">Circuit breaker</a>",
+            "One named dependency",
+            "Immediate rejection while open",
+            "Options per breaker"
+          ],
+          [
+            "<a href=\"#rateLimit\">Rate limiting</a>",
+            "Requests per client IP, cluster-wide",
+            "<code>429</code> Too Many Requests",
+            "<code>THROTTLER_*</code>, <code>@Throttle</code>"
+          ],
+          [
+            "<a href=\"#featureFlags\">Feature flags</a>",
+            "Global, tenant or user",
+            "<code>403</code> (guard) or your own branch",
+            "Redis keys"
+          ],
+          [
+            "<a href=\"#ipBlocking\">IP blocking</a>",
+            "Client IP",
+            "<code>403</code> Access blocked",
+            "Production/staging only"
+          ]
+        ]
+      }
+    },
+    "bulkhead": {
+      "title": "Bulkhead",
+      "p1": "<code>BulkheadService.execute(fn)</code> limits how many calls run at the same time in this process. When the limit is reached it rejects immediately instead of queueing, so a burst cannot exhaust connection pools or memory.",
+      "items": [
+        "One shared pool per process with a limit of <strong>50</strong>. The service reads <code>bulkhead.maxConcurrent</code> from <code>ConfigService</code>, but no config namespace sets it by default.",
+        "Rejection throws <code>BulkheadRejectedException</code> → HTTP <code>503</code> <em>Service is at capacity — try again later</em>.",
+        "Every users command (<code>create</code>, <code>update</code>, <code>remove</code>) already runs inside it.",
+        "Metrics: gauge <code>bulkhead_active_calls</code> and counter <code>bulkhead_rejections_total</code>."
+      ]
+    },
+    "circuitBreaker": {
+      "title": "Circuit breaker",
+      "p1": "<code>CircuitBreakerService</code> wraps <a href=\"https://nodeshift.dev/opossum/\" target=\"_blank\" rel=\"noopener\">opossum</a>. Each name gets its own breaker, created on first use. After enough failures the circuit <em>opens</em> and calls fail fast; after <code>resetTimeout</code> it lets one probe through (<em>half-open</em>) and closes again if it succeeds. No built-in module uses it yet; reach for it around external HTTP APIs, SMTP or any dependency that can hang.",
+      "table": {
+        "headers": [
+          "Option",
+          "Default",
+          "Meaning"
+        ],
+        "rows": [
+          [
+            "<code>timeout</code>",
+            "5000 ms",
+            "Calls slower than this count as failures"
+          ],
+          [
+            "<code>errorThresholdPercentage</code>",
+            "50",
+            "Failure rate that opens the circuit"
+          ],
+          [
+            "<code>volumeThreshold</code>",
+            "5",
+            "Minimum calls before the rate is evaluated"
+          ],
+          [
+            "<code>resetTimeout</code>",
+            "30000 ms",
+            "Time in open state before a probe"
+          ]
+        ]
+      },
+      "items": [
+        "Options apply only when the breaker is created (first <code>fire</code> for that name). Later calls reuse it.",
+        "While open, <code>fire()</code> rejects without calling your function. Catch it and map to <code>503</code>, or register a <code>fallback()</code>.",
+        "<code>stats(name)</code> returns opossum's rolling counters (fires, failures, timeouts, latency).",
+        "Metric <code>circuit_breaker_state_changes_total{name, state}</code> with <code>open</code>, <code>half_open</code>, <code>close</code>, <code>reject</code>, <code>timeout</code>."
+      ]
+    },
+    "rateLimit": {
+      "title": "Rate limiting",
+      "p1": "<code>ThrottlerGuard</code> from <code>@nestjs/throttler</code> is registered globally with Redis storage, so limits are shared by all API instances. Over the limit the API returns <code>429</code>.",
+      "table": {
+        "headers": [
+          "Route",
+          "Limit"
+        ],
+        "rows": [
+          [
+            "Every route (default)",
+            "<code>THROTTLER_LIMIT</code> requests per <code>THROTTLER_TTL</code> ms — 120 per minute"
+          ],
+          [
+            "<code>POST /api/v1/auth/login</code>",
+            "10 per minute"
+          ],
+          [
+            "<code>POST /api/v1/auth/register</code>",
+            "5 per minute"
+          ],
+          [
+            "<code>POST /api/v1/auth/forgot-password</code>",
+            "3 per minute"
+          ]
+        ]
+      },
+      "proxy": {
+        "title": "Client IP behind a proxy",
+        "description": "Fastify runs with <code>trustProxy: true</code>, so the client IP comes from <code>X-Forwarded-For</code>. Only expose the API through a proxy you control, otherwise clients can spoof the header to dodge limits."
+      }
+    },
+    "featureFlags": {
+      "title": "Feature flags",
+      "p1": "<code>FeatureFlagService</code> stores flags in Redis, so changes take effect on every instance immediately and without a deploy. <code>FeatureFlagsModule</code> is global.",
+      "table": {
+        "headers": [
+          "Redis key",
+          "Checked when",
+          "Precedence"
+        ],
+        "rows": [
+          [
+            "<code>feature_flag:{flag}:user:{userId}</code>",
+            "<code>isEnabled(flag, { userId })</code>",
+            "1 — wins if present"
+          ],
+          [
+            "<code>feature_flag:{flag}:tenant:{tenantId}</code>",
+            "<code>isEnabled(flag, { tenantId })</code>",
+            "2"
+          ],
+          [
+            "<code>feature_flag:{flag}</code>",
+            "Always",
+            "3 — missing means <strong>off</strong>"
+          ]
+        ]
+      },
+      "imports": {
+        "title": "Import the guard and decorator from the subfolders",
+        "description": "Use <code>guards/feature-flag.guard</code> with <code>decorators/require-flag.decorator</code>. The older <code>feature-flag.guard.ts</code> at the module root defines its own <code>RequireFlag</code> with a different metadata key; mixing the two makes the guard ignore the flag. Values <code>1</code> and <code>true</code> mean on; anything else means off."
+      },
+      "guardScope": {
+        "title": "The guard checks only the global flag",
+        "description": "<code>FeatureFlagGuard</code> is not global (add it with <code>@UseGuards</code>) and calls <code>isEnabled(flag)</code> without a user. For gradual rollouts per user or tenant, call the service inside your handler. There is no admin HTTP endpoint for flags; toggle them from code or <code>redis-cli</code>."
+      }
+    },
+    "ipBlocking": {
+      "title": "IP blocking",
+      "p1": "In <code>NODE_ENV=production</code> or <code>staging</code>, requests to unknown routes are recorded per IP by the <a href=\"/security\">Security module</a>, and <code>BlockedIpGuard</code> (global) rejects blocked IPs with <code>403</code> on every route. SUPER users can list, unblock or reset IPs under <code>/api/v1/security</code>.",
+      "alert": {
+        "title": "Two wrong URLs are enough to get blocked",
+        "description": "An IP is blocked on its second request to a route that does not exist, typos included (for example <code>/health/liveness</code>). When testing a production build locally, unblock yourself with <code>POST /api/v1/security/unblock/:ip</code> or delete the row from the <code>blocked_ips</code> table. Behind Docker the client IP is usually the bridge gateway (e.g. <code>192.168.65.1</code>), not <code>127.0.0.1</code>."
+      }
+    }
+  }
+}

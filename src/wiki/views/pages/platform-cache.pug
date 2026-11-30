@@ -1,0 +1,146 @@
+extends ../layouts/main
+include ../mixins/doc
+
+block content
+  - const ns = 'platformCache'
+  +docHero(ns, 'M13 10V3L4 14h7v7l9-11h-7z')
+  +docToc(ns, ['overview', 'config', 'service', 'swr', 'decorators', 'warmers', 'keys', 'pitfalls'])
+
+  +docSection(ns, 'overview')
+    +p(ns + '.overview.p1')
+    +table(ns + '.overview.table')
+
+  +docSection(ns, 'config')
+    +p(ns + '.config.p1')
+    +code('Environment', '.env').
+      REDIS_HOST=localhost
+      REDIS_PORT=6379
+      REDIS_PASSWORD=
+      REDIS_DB=0
+      REDIS_TTL=3600        # default TTL (seconds) for CacheService.set() and @EnableCache
+    +p(ns + '.config.p2')
+
+  +docSection(ns, 'service')
+    +p(ns + '.service.p1')
+    +table(ns + '.service.table')
+    +code('TypeScript', 'any provider').
+      @Injectable()
+      export class ReportsService {
+        constructor(private readonly cache: CacheService) {}   // CacheModule is global
+
+        async monthly(month: string) {
+          const key = this.cache.generateKey('reports:monthly', month);   // 'reports:monthly:2026-11'
+          const hit = await this.cache.get&lt;MonthlyReport&gt;(key);
+          if (hit) return hit;
+
+          const report = await this.build(month);
+          await this.cache.set(key, report, 900);                         // 15 min
+          return report;
+        }
+
+        async rebuild(month: string) {
+          await this.cache.delPattern('reports:monthly:*');
+        }
+      }
+
+  +docSection(ns, 'swr')
+    +p(ns + '.swr.p1')
+    +table(ns + '.swr.timeline')
+    +code('TypeScript', 'query handler').
+      return this.cacheService.getOrCompute(
+        `users:findById:${query.id}`,          // logical key (no "swr:" prefix)
+        () =&gt; this.postgresRepo.findById(query.id),
+        {
+          freshTtl: 60,                        // default 60
+          staleTtl: 300,                       // default 300 — also the Redis TTL
+          namespace: 'global',                 // stored as swr:global:users:findById:{id}
+        },
+      );
+
+      // Invalidate every namespace for that key after a write:
+      await this.cacheService.delPattern(`swr:*:users:findById:${id}`);
+    +bullets(ns + '.swr.items')
+
+  +docSection(ns, 'decorators')
+    +p(ns + '.decorators.p1')
+    +code('TypeScript', 'repositories/postgres.repository.ts').
+      @Injectable()
+      export class OrderPostgresRepository {
+        constructor(
+          @InjectRepository(OrderEntity) private readonly repo: Repository&lt;OrderEntity&gt;,
+          @Optional() private readonly cacheService?: CacheService,   // the property MUST be named cacheService
+        ) {}
+
+        @EnableCache()
+        async findById(id: string) {          // read → cached as typeorm:orders:order:findById:{id}
+          return this.repo.findOne({ where: { id } });
+        }
+
+        @EnableCache()
+        async update(id: string, data: Partial&lt;OrderEntity&gt;) {
+          // write prefix → runs, then deletes typeorm:orders:* and …:findById:{id}*
+          await this.repo.update(id, data);
+          return this.findById(id);
+        }
+      }
+    +table(ns + '.decorators.table')
+    +alert('info', ns + '.decorators.companions')
+    +code('TypeScript', 'companion decorators').
+      @EnableCache()
+      @CacheTTL(1800)                               // 30 min instead of REDIS_TTL
+      async findAll() { … }
+
+      @EnableCache()
+      @NoCache()                                    // always hits the database
+      async findByEmail(email: string) { … }
+
+      @EnableCache()
+      @CacheInvalidate('typeorm:orders:*', 'swr:*:orders:*')
+      async archiveExpired() { … }
+    +alert('info', ns + '.decorators.naming')
+
+  +docSection(ns, 'warmers')
+    +p(ns + '.warmers.p1')
+    +code('TypeScript', 'cache/orders-cache-warmer.ts').
+      import { Injectable } from '@nestjs/common';
+      import { ModuleRef } from '@nestjs/core';
+      import { CacheWarmer } from '@common/cache/interfaces/cache-warmer.interface';
+
+      @Injectable()
+      export class OrdersCacheWarmer implements CacheWarmer {
+        constructor(
+          private readonly moduleRef: ModuleRef,
+          private readonly cache: CacheService,
+        ) {}
+
+        async warm(): Promise&lt;void&gt; {
+          // Resolve lazily: the warmer lives in CacheWarmupModule's own scope
+          const orders = this.moduleRef.get(OrdersService, { strict: false });
+          const recent = await orders.findRecent(100);
+          await Promise.all(recent.map((o) =&gt;
+            this.cache.getOrCompute(`orders:findById:${o.id}`, async () =&gt; o,
+              { namespace: 'global', freshTtl: 60, staleTtl: 300 }),
+          ));
+        }
+      }
+    +code('TypeScript', 'orders.module.ts').
+      @Module({
+        imports: [CacheWarmupModule.forRoot([OrdersCacheWarmer])],
+        providers: [OrdersService],
+      })
+      export class OrdersModule {}
+    +bullets(ns + '.warmers.items')
+
+  +docSection(ns, 'keys')
+    +p(ns + '.keys.p1')
+    +table(ns + '.keys.table')
+    +code('Bash', 'redis-cli').
+      redis-cli -a "$REDIS_PASSWORD" --scan --pattern 'swr:*:users:*'   # list keys
+      redis-cli -a "$REDIS_PASSWORD" GET 'swr:global:users:findById:&lt;id&gt;'
+      redis-cli -a "$REDIS_PASSWORD" TTL 'swr:global:users:findById:&lt;id&gt;'
+
+  +docSection(ns, 'pitfalls')
+    +alert('warning', ns + '.pitfalls.size')
+    +alert('info', ns + '.pitfalls.errors')
+    +alert('info', ns + '.pitfalls.json')
+    +alert('info', ns + '.pitfalls.scan')

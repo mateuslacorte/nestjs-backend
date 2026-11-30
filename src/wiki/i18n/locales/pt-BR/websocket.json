@@ -1,8 +1,6 @@
 {
   "websocket": {
-    "meta": {
-      "title": "WebSocket - Backend NestJS"
-    },
+    "meta": { "title": "WebSocket - Backend NestJS" },
     "badge": "WebSocket",
     "hero": {
       "titlePrefix": "Tempo real com",
@@ -86,10 +84,7 @@
         "codeHeader": { "label": "Filesystem", "context": "src/modules/my-feature" }
       },
       "steps": {
-        "dto": {
-          "title": "1. DTO",
-          "description": "Inclua type estável e valide com class-validator."
-        },
+        "dto": { "title": "1. DTO", "description": "Inclua type estável e valide com class-validator." },
         "handler": {
           "title": "2. Handler",
           "description": "Implemente MessageHandler: canHandle + validate + service."
@@ -181,6 +176,50 @@
       "messageResponseShape": "// { received: true }",
       "ackShape": "// { received: true, timestamp: '...' }",
       "errorShape": "// { message: 'Validation failed', errors: [...] }"
+    },
+    "domainEvents": {
+      "title": "Eventos de domínio vindos do servidor",
+      "p1": "Além das mensagens de requisição/resposta, o gateway envia eventos de domínio produzidos pelo pipeline <a href=\"/platform/messaging#pubsub\">outbox → Redis Pub/Sub</a>. Eles chegam a todas as instâncias da API, então um cliente conectado a qualquer instância os recebe. Eventos com <code>targetUserId</code> vão só para os sockets daquele usuário; os demais vão em broadcast.",
+      "table": {
+        "headers": [
+          "Evento",
+          "Payload",
+          "Enviado quando"
+        ],
+        "rows": [
+          [
+            "<code>user.created</code>",
+            "<code>{ operationId, userId, email }</code>",
+            "Um usuário foi projetado no PostgreSQL"
+          ],
+          [
+            "<code>user.updated</code>",
+            "<code>{ operationId, userId }</code>",
+            "Uma atualização foi projetada"
+          ],
+          [
+            "<code>user.deleted</code>",
+            "<code>{ operationId, userId }</code>",
+            "Uma remoção foi projetada"
+          ],
+          [
+            "<code>user.password_reset_requested</code>",
+            "<code>{ operationId, userId }</code>",
+            "Uma redefinição de senha foi solicitada (enviado só a esse usuário)"
+          ],
+          [
+            "<code>user.password_changed</code>",
+            "<code>{ operationId, userId }</code>",
+            "A senha mudou (enviado só a esse usuário)"
+          ],
+          [
+            "<code>server:shutdown</code>",
+            "<code>{}</code>",
+            "A instância está desligando (parada graciosa)"
+          ]
+        ]
+      },
+      "publish": "Para emitir seus próprios eventos, grave uma entrada no outbox com <code>channel: WS_CHANNEL_DOMAIN</code> e uma <code>message</code> no formato <code>{ event, operationId, payload, targetUserId? }</code>. Veja <a href=\"/platform/cqrs#addFlow\">Adicione um fluxo CQRS</a>."
     }
   }
 }

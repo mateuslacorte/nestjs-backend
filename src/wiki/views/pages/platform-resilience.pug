@@ -1,0 +1,100 @@
+extends ../layouts/main
+include ../mixins/doc
+
+block content
+  - const ns = 'platformResilience'
+  +docHero(ns, 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z')
+  +docToc(ns, ['overview', 'bulkhead', 'circuitBreaker', 'rateLimit', 'featureFlags', 'ipBlocking'])
+
+  +docSection(ns, 'overview')
+    +table(ns + '.overview.table')
+
+  +docSection(ns, 'bulkhead')
+    +p(ns + '.bulkhead.p1')
+    +code('TypeScript', 'any provider').
+      constructor(private readonly bulkhead: BulkheadService) {}   // BulkheadModule is global
+
+      async generateInvoicePdf(id: string) {
+        // Throws BulkheadRejectedException (HTTP 503) when 50 calls are already in flight
+        return this.bulkhead.execute(() =&gt; this.pdf.render(id));
+      }
+
+      this.bulkhead.getStats();   // { active: 3, limit: 50 }
+    +bullets(ns + '.bulkhead.items')
+
+  +docSection(ns, 'circuitBreaker')
+    +p(ns + '.circuitBreaker.p1')
+    +code('TypeScript', 'wrapping an external API').
+      constructor(private readonly cb: CircuitBreakerService) {}   // CircuitBreakerModule is global
+
+      async getQuote(sku: string) {
+        try {
+          return await this.cb.fire(
+            'pricing-api',                                       // one breaker per name
+            async () =&gt; {
+              const res = await fetch(`https://pricing.example.com/quotes/${sku}`);
+              if (!res.ok) throw new Error(`pricing-api ${res.status}`);   // counts as a failure
+              return res.json();
+            },
+            { timeout: 3_000, errorThresholdPercentage: 50, resetTimeout: 15_000 },
+          );
+        } catch (err) {
+          // Open circuit, timeout or the underlying error
+          throw new ServiceUnavailableException('Pricing is temporarily unavailable');
+        }
+      }
+
+      // Optional fallback instead of an error while the circuit is open
+      this.cb.getOrCreate('pricing-api').fallback(() =&gt; ({ price: null, stale: true }));
+    +table(ns + '.circuitBreaker.table')
+    +bullets(ns + '.circuitBreaker.items')
+
+  +docSection(ns, 'rateLimit')
+    +p(ns + '.rateLimit.p1')
+    +code('Environment', '.env').
+      THROTTLER_TTL=60000    # window in milliseconds
+      THROTTLER_LIMIT=120    # requests per window per client IP
+    +code('TypeScript', 'per-route overrides').
+      import { Throttle, SkipThrottle } from '@nestjs/throttler';
+
+      @Throttle({ default: { ttl: 60_000, limit: 5 } })   // stricter: 5 per minute
+      @Post('register')
+      register(@Body() dto: RegisterDto) { … }
+
+      @SkipThrottle()                                     // e.g. internal webhooks
+      @Post('webhooks/payments')
+      paymentWebhook(@Body() body: unknown) { … }
+    +table(ns + '.rateLimit.table')
+    +alert('info', ns + '.rateLimit.proxy')
+
+  +docSection(ns, 'featureFlags')
+    +p(ns + '.featureFlags.p1')
+    +code('TypeScript', 'service + guard').
+      import { FeatureFlagService } from '@common/feature-flags/feature-flag.service';
+      import { FeatureFlagGuard } from '@common/feature-flags/guards/feature-flag.guard';
+      import { RequireFlag } from '@common/feature-flags/decorators/require-flag.decorator';
+
+      // 1) Gate a whole route on the GLOBAL flag → 403 "Feature 'new-checkout' is disabled."
+      @UseGuards(FeatureFlagGuard)
+      @RequireFlag('new-checkout')
+      @Post('checkout/v2')
+      checkoutV2() { … }
+
+      // 2) Per-user / per-tenant decisions in code
+      const enabled = await this.flags.isEnabled('new-checkout', { userId: user.id, tenantId });
+
+      // 3) Toggle at runtime
+      await this.flags.enable('new-checkout');                         // everyone
+      await this.flags.enable('new-checkout', { userId: 'u-123' });    // one user
+      await this.flags.disable('new-checkout', { tenantId: 't-9' });   // remove tenant override
+    +table(ns + '.featureFlags.table')
+    +code('Bash', 'redis-cli').
+      redis-cli -a "$REDIS_PASSWORD" SET feature_flag:new-checkout 1
+      redis-cli -a "$REDIS_PASSWORD" SET feature_flag:new-checkout:user:u-123 0   # explicit opt-out
+      redis-cli -a "$REDIS_PASSWORD" DEL feature_flag:new-checkout
+    +alert('warning', ns + '.featureFlags.imports')
+    +alert('info', ns + '.featureFlags.guardScope')
+
+  +docSection(ns, 'ipBlocking')
+    +p(ns + '.ipBlocking.p1')
+    +alert('warning', ns + '.ipBlocking.alert')

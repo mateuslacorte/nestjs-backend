@@ -1,5 +1,6 @@
 {
   "authActiveDirectory": {
+    "meta": { "title": "Active Directory - Backend NestJS" },
     "badge": "Developer guide",
     "hero": {
       "titlePrefix": "Active Directory",

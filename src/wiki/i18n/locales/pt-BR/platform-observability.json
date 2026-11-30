@@ -1,0 +1,169 @@
+{
+  "platformObservability": {
+    "meta": { "title": "Observabilidade - Backend NestJS" },
+    "badge": "Plataforma · Observabilidade",
+    "hero": {
+      "titlePrefix": "Health, métricas,",
+      "titleHighlight": "traces e logs",
+      "subtitle": "Probes para o seu orquestrador, métricas Prometheus, traces OpenTelemetry, um correlation id que liga tudo e logs estruturados enviados ao Graylog."
+    },
+    "health": {
+      "title": "Health checks",
+      "table": {
+        "headers": [
+          "Endpoint",
+          "Verifica",
+          "Use para"
+        ],
+        "rows": [
+          [
+            "<code>GET /health</code>",
+            "Ping no Redis, conectividade com PostgreSQL e MongoDB + configuração dos pools. <code>503</code> se algum estiver fora.",
+            "<code>HEALTHCHECK</code> do Docker, monitores de uptime"
+          ],
+          [
+            "<code>GET /api/v1/health/ready</code>",
+            "As mesmas verificações de <code>/health</code>",
+            "Readiness probe (parar de rotear tráfego enquanto uma dependência está fora)"
+          ],
+          [
+            "<code>GET /api/v1/health/live</code>",
+            "Nada externo; retorna <code>{ \"status\": \"ok\" }</code> enquanto o processo atende HTTP",
+            "Liveness probe (reiniciar só quando o processo travar)"
+          ]
+        ]
+      },
+      "items": [
+        "Os três são públicos (<code>@Public()</code>) e ficam fora do log de requisições (<code>@NoLog()</code>).",
+        "Só <code>/health</code> fica fora do prefixo da API. <code>live</code> e <code>ready</code> ficam em <code>/api/v1/health/…</code>.",
+        "O Kafka não faz parte das verificações. Existe um <code>KafkaHealthIndicator</code> registrado no <code>HealthModule</code>; adicione <code>() =&gt; this.kafka.isHealthy('kafka')</code> ao <code>readiness()</code> se a DLQ for crítica para você."
+      ]
+    },
+    "metrics": {
+      "title": "Métricas Prometheus",
+      "p1": "O <code>MetricsModule</code> registra o <code>@willsoto/nestjs-prometheus</code> com as métricas padrão do Node.js e um interceptor global que mede cada requisição HTTP. O endpoint é <code>GET /metrics</code>, fora do prefixo da API e público, para o Prometheus coletar sem token.",
+      "table": {
+        "headers": [
+          "Métrica",
+          "Tipo",
+          "Labels"
+        ],
+        "rows": [
+          [
+            "Padrões do Node.js (<code>process_cpu_*</code>, <code>nodejs_heap_*</code>, <code>nodejs_eventloop_lag_*</code>…)",
+            "vários",
+            "—"
+          ],
+          [
+            "<code>http_requests_total</code>",
+            "counter",
+            "<code>method</code>, <code>route</code>, <code>status_code</code>"
+          ],
+          [
+            "<code>http_request_duration_seconds</code>",
+            "histogram (5 ms → 10 s)",
+            "<code>method</code>, <code>route</code>"
+          ],
+          [
+            "<code>bulkhead_active_calls</code> / <code>bulkhead_rejections_total</code>",
+            "gauge / counter",
+            "—"
+          ],
+          [
+            "<code>circuit_breaker_state_changes_total</code>",
+            "counter",
+            "<code>name</code>, <code>state</code>"
+          ],
+          [
+            "<code>dlq_message_outcomes_total</code>",
+            "counter",
+            "<code>handler</code>, <code>outcome</code>"
+          ],
+          [
+            "<code>outbox_published_total</code> / <code>outbox_failed_total</code>",
+            "counter",
+            "<code>store</code>"
+          ]
+        ]
+      },
+      "auth": {
+        "title": "Mantenha /metrics fora da internet pública",
+        "description": "O endpoint não exige autenticação (o <code>JwtAuthGuard</code> sempre libera <code>/metrics</code>). Restrinja no proxy ou na rede, ou exponha a porta da API só em uma rede interna que o seu Prometheus alcance."
+      },
+      "customTitle": "Crie sua própria métrica",
+      "customNote": "Registre o provider no módulo que o usa. Nomes de métricas são globais no processo: se um service puder ser instanciado duas vezes (testes, vários módulos), reutilize a métrica existente com <code>register.getSingleMetric(name)</code>, como faz o <code>BulkheadService</code>."
+    },
+    "tracing": {
+      "title": "Tracing com OpenTelemetry",
+      "p1": "<code>src/telemetry.ts</code> é o primeiro import do <code>main.ts</code>, então a auto-instrumentação corrige Fastify, HTTP, <code>pg</code>, Mongoose, ioredis e kafkajs antes de carregarem. Fica desligado a menos que <code>OTEL_ENABLED=true</code>; os spans são exportados via OTLP/HTTP.",
+      "items": [
+        "A instrumentação de file system fica desligada (barulhenta demais).",
+        "Todo span recebe o atributo <code>correlation.id</code>, então dá para pular de uma linha de log para o trace dela.",
+        "O SDK desliga de forma limpa em <code>SIGTERM</code>, <code>SIGINT</code> e <code>SIGHUP</code>, enviando os spans pendentes.",
+        "Mantenha <code>import './telemetry'</code> como primeira linha do <code>main.ts</code>; o que for importado antes dele não é instrumentado."
+      ]
+    },
+    "correlation": {
+      "title": "Correlation IDs",
+      "p1": "O <code>CorrelationMiddleware</code> roda em todas as rotas. Ele reaproveita o header <code>X-Correlation-ID</code> recebido (sem espaços) ou gera um UUID, devolve-o na resposta e o guarda em um <code>AsyncLocalStorage</code> para que qualquer código na cadeia assíncrona da requisição possa lê-lo.",
+      "items": [
+        "Anexado automaticamente aos logs de requisição/resposta no Graylog (campo <code>correlationId</code>) e aos spans do OpenTelemetry (<code>correlation.id</code>).",
+        "Envie seu próprio id a partir do frontend (ex.: um por ação do usuário) para achar todas as linhas de log daquela ação entre serviços.",
+        "Repasse-o em chamadas externas; ele não é adicionado automaticamente às requisições de saída.",
+        "Trabalho em background (retries da DLQ, relay do outbox, cron jobs) roda fora de uma requisição, então <code>CorrelationContext.get()</code> retorna <code>undefined</code> lá."
+      ]
+    },
+    "logging": {
+      "title": "Logs (Graylog / GELF)",
+      "p1": "Na inicialização o <code>GraylogService</code> substitui <code>console.log/info/warn/error/debug</code> globalmente: cada chamada continua imprimindo no terminal e também é enviada ao Graylog como mensagem GELF via HTTP. Por isso o código registra logs com <code>console.*</code> simples em vez do <code>Logger</code> do Nest. Um interceptor global registra cada requisição e resposta, e um exception filter global registra os erros.",
+      "table": {
+        "headers": [
+          "Variável",
+          "Padrão",
+          "Observações"
+        ],
+        "rows": [
+          [
+            "<code>GRAYLOG_ENABLED</code>",
+            "<code>true</code>",
+            "Qualquer valor diferente de <code>false</code> mantém ligado. Desligado, os logs vão só para o stdout."
+          ],
+          [
+            "<code>GRAYLOG_ENDPOINT</code>",
+            "<code>http://localhost:12201/gelf</code>",
+            "URL do input GELF HTTP (<code>http://graylog:12201/gelf</code> no Compose)"
+          ],
+          [
+            "<code>GRAYLOG_HOST</code>",
+            "<code>APP_NAME</code> ou <code>backend</code>",
+            "Campo <code>source</code> no Graylog"
+          ],
+          [
+            "<code>GRAYLOG_FACILITY</code>",
+            "<code>nestjs</code>",
+            "Campo <code>_facility</code>"
+          ],
+          [
+            "<code>GRAYLOG_TIMEOUT</code>",
+            "<code>3000</code>",
+            "Timeout HTTP por mensagem de log (ms)"
+          ]
+        ]
+      },
+      "setupTitle": "Configuração inicial do Graylog (Docker Compose)",
+      "setup": [
+        "Abra <a href=\"http://localhost:9009\" target=\"_blank\" rel=\"noopener\">http://localhost:9009</a> e entre com <code>admin</code> / <code>admin</code> (troque <code>GRAYLOG_ROOT_PASSWORD_SHA2</code> fora do ambiente local).",
+        "Vá em <strong>System → Inputs</strong>, escolha <strong>GELF HTTP</strong>, clique em <em>Launch new input</em>, mantenha a porta <code>12201</code>, bind <code>0.0.0.0</code>, e salve. O stack não cria esse input sozinho; enquanto ele não existir, o Graylog descarta os logs da API.",
+        "Pesquise com campos como <code>correlationId:checkout-7f3a</code>, <code>_level_name:error</code> ou <code>type:errorResponse</code>."
+      ],
+      "invariant": {
+        "title": "Não substitua console.* nem remova o patch",
+        "description": "O patch de console em <code>src/common/graylog/graylog.service.ts</code> é o que envia cada linha de log, inclusive as de bibliotecas. Trocá-lo por outro logger, ou chamar o console original diretamente, faz os logs pararem de chegar ao Graylog sem aviso."
+      },
+      "redaction": {
+        "title": "Campos sensíveis são mascarados",
+        "description": "Corpos, query strings, params e respostas são registrados com chaves como <code>password</code>, <code>token</code>, <code>secret</code>, <code>authorization</code>, <code>cookie</code>, <code>refresh</code>, <code>client_secret</code>, <code>private key</code> e nomes terminados em <code>code</code> trocados por <code>[REDACTED]</code>. Use <code>@NoLog()</code> em rotas cujo payload nunca deve ser registrado."
+      }
+    }
+  }
+}

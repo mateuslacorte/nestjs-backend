@@ -7,6 +7,7 @@ import { UpdateUserDto } from '../dtos/update-user.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwtauth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
+import { CurrentUserId } from '../../auth/decorators/current-user-id.decorator';
 import { Role } from '../../auth/enums/role.enum';
 import { Audit } from '@common/audit/decorators/audit.decorator';
 
@@ -47,8 +48,11 @@ export class UsersResolver {
         identifierFrom: 'email',
         userIdFrom: 'id',
     })
-    async createUser(@Args('userData') userData: CreateUserDto): Promise<OperationResultModel> {
-        return this.usersService.create(userData);
+    async createUser(
+        @Args('userData') userData: CreateUserDto,
+        @CurrentUserId() actorId?: string,
+    ): Promise<OperationResultModel> {
+        return this.usersService.create(userData, actorId);
     }
 
     @Mutation(() => OperationResultModel)
@@ -63,8 +67,9 @@ export class UsersResolver {
     async updateUser(
         @Args('id') id: string,
         @Args('userData') userData: UpdateUserDto,
+        @CurrentUserId() actorId?: string,
     ): Promise<OperationResultModel> {
-        return this.usersService.update(id, userData);
+        return this.usersService.update(id, userData, actorId);
     }
 
     @Mutation(() => OperationResultModel)
@@ -76,7 +81,10 @@ export class UsersResolver {
         userIdFrom: 'id',
         userIdParam: 'id',
     })
-    async removeUser(@Args('id') id: string): Promise<OperationResultModel> {
-        return this.usersService.remove(id);
+    async removeUser(
+        @Args('id') id: string,
+        @CurrentUserId() actorId?: string,
+    ): Promise<OperationResultModel> {
+        return this.usersService.remove(id, actorId);
     }
 }

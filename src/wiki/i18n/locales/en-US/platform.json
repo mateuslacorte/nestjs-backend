@@ -1,0 +1,226 @@
+{
+  "platform": {
+    "meta": { "title": "Platform services - Backend NestJS" },
+    "badge": "Platform",
+    "hero": {
+      "titlePrefix": "Platform",
+      "titleHighlight": "services",
+      "subtitle": "The cross-cutting building blocks under <code>src/common</code> that every feature module can use: async CQRS writes, caching, reliable messaging, resilience, observability, file storage and validation helpers."
+    },
+    "pages": {
+      "title": "Guides",
+      "cards": [
+        {
+          "title": "CQRS & async writes",
+          "href": "/platform/cqrs",
+          "description": "Commands, events, sagas, the 202 + <code>operationId</code> contract, and a step-by-step recipe for new modules."
+        },
+        {
+          "title": "Caching",
+          "href": "/platform/cache",
+          "description": "<code>CacheService</code>, stale-while-revalidate, <code>@EnableCache</code> on repositories and cache warmers."
+        },
+        {
+          "title": "Outbox, Pub/Sub & DLQ",
+          "href": "/platform/messaging",
+          "description": "Deliver events after commit, fan them out to every instance, and retry failed handlers via Kafka."
+        },
+        {
+          "title": "Resilience & flags",
+          "href": "/platform/resilience",
+          "description": "Bulkhead, circuit breaker, rate limiting, feature flags and IP blocking."
+        },
+        {
+          "title": "Observability",
+          "href": "/platform/observability",
+          "description": "Health probes, Prometheus metrics, OpenTelemetry, correlation IDs and Graylog logs."
+        },
+        {
+          "title": "File storage",
+          "href": "/platform/storage",
+          "description": "Upload to MinIO/S3, public vs presigned URLs, and a multipart upload endpoint."
+        },
+        {
+          "title": "Validation & crypto",
+          "href": "/platform/utilities",
+          "description": "Global validation rules, CPF/CNPJ validators and Argon2id password helpers."
+        },
+        {
+          "title": "Environment variables",
+          "href": "/backend/environment",
+          "description": "Every variable the API reads, with defaults and which ones production requires."
+        }
+      ]
+    },
+    "whichOne": {
+      "title": "Which service do I need?",
+      "table": {
+        "headers": [
+          "I want to…",
+          "Use",
+          "Guide"
+        ],
+        "rows": [
+          [
+            "Return fast from a write and confirm later",
+            "<code>CommandBus</code> + <code>OperationStatusService</code>",
+            "<a href=\"/platform/cqrs\">CQRS</a>"
+          ],
+          [
+            "Run follow-up work after an event (email, notification)",
+            "<code>@Saga()</code> → command",
+            "<a href=\"/platform/cqrs#sagas\">CQRS · Sagas</a>"
+          ],
+          [
+            "Cache a hot read without stampedes",
+            "<code>cache.getOrCompute()</code>",
+            "<a href=\"/platform/cache#swr\">Caching · SWR</a>"
+          ],
+          [
+            "Cache repository reads and invalidate on writes",
+            "<code>@EnableCache()</code>",
+            "<a href=\"/platform/cache#decorators\">Caching · Decorators</a>"
+          ],
+          [
+            "Have data in cache before the first request",
+            "<code>CacheWarmupModule.forRoot([...])</code>",
+            "<a href=\"/platform/cache#warmers\">Caching · Warmers</a>"
+          ],
+          [
+            "Notify WebSocket clients after a DB commit",
+            "<code>outbox.publish()</code> → <code>pubsub:events:domain</code>",
+            "<a href=\"/platform/messaging#outbox\">Messaging · Outbox</a>"
+          ],
+          [
+            "Send a message to every API instance",
+            "<code>pubSub.publish()</code> / <code>subscribe()</code>",
+            "<a href=\"/platform/messaging#pubsub\">Messaging · Pub/Sub</a>"
+          ],
+          [
+            "Retry a failed event handler later",
+            "<code>dlq.registerHandler()</code> + <code>dlq.push()</code>",
+            "<a href=\"/platform/messaging#dlq\">Messaging · DLQ</a>"
+          ],
+          [
+            "Stop hammering a dependency that is down",
+            "<code>breaker.fire(name, fn)</code>",
+            "<a href=\"/platform/resilience#circuitBreaker\">Resilience · Circuit breaker</a>"
+          ],
+          [
+            "Cap concurrent heavy work",
+            "<code>bulkhead.execute(fn)</code>",
+            "<a href=\"/platform/resilience#bulkhead\">Resilience · Bulkhead</a>"
+          ],
+          [
+            "Rate-limit one endpoint",
+            "<code>@Throttle()</code> / <code>@SkipThrottle()</code>",
+            "<a href=\"/platform/resilience#rateLimit\">Resilience · Rate limiting</a>"
+          ],
+          [
+            "Ship a feature dark or to some users",
+            "<code>FeatureFlagService</code>, <code>@RequireFlag()</code>",
+            "<a href=\"/platform/resilience#featureFlags\">Resilience · Feature flags</a>"
+          ],
+          [
+            "Follow one request through logs and traces",
+            "<code>X-Correlation-ID</code>, <code>CorrelationContext.get()</code>",
+            "<a href=\"/platform/observability#correlation\">Observability · Correlation</a>"
+          ],
+          [
+            "Expose a business metric",
+            "<code>makeCounterProvider</code> + <code>@InjectMetric</code>",
+            "<a href=\"/platform/observability#metrics\">Observability · Metrics</a>"
+          ],
+          [
+            "Store user files",
+            "<code>FileUploadService</code>",
+            "<a href=\"/platform/storage\">File storage</a>"
+          ],
+          [
+            "Validate CPF/CNPJ or hash a password",
+            "<code>@ValidCpf()</code>, <code>@ValidCnpj()</code>, <code>hashPassword()</code>",
+            "<a href=\"/platform/utilities\">Validation & crypto</a>"
+          ]
+        ]
+      }
+    },
+    "wired": {
+      "title": "Already wired in AppModule",
+      "p1": "All of these modules are registered once in <code>src/app.module.ts</code>. The global ones can be injected anywhere without adding the module to your <code>imports</code>.",
+      "table": {
+        "headers": [
+          "Module",
+          "Exports",
+          "Global"
+        ],
+        "rows": [
+          [
+            "<code>CacheModule</code>",
+            "<code>CacheService</code>, <code>'REDIS_CLIENT'</code>",
+            "yes"
+          ],
+          [
+            "<code>PubSubModule</code>",
+            "<code>RedisPubSubService</code>",
+            "yes"
+          ],
+          [
+            "<code>OutboxModule</code>",
+            "<code>OutboxService</code> (+ relay)",
+            "yes"
+          ],
+          [
+            "<code>DlqModule</code>",
+            "<code>DlqService</code>",
+            "yes"
+          ],
+          [
+            "<code>OperationsModule</code>",
+            "<code>OperationStatusService</code>, <code>GET /api/v1/operations/:id</code>",
+            "yes"
+          ],
+          [
+            "<code>BulkheadModule</code>",
+            "<code>BulkheadService</code>",
+            "yes"
+          ],
+          [
+            "<code>CircuitBreakerModule</code>",
+            "<code>CircuitBreakerService</code>",
+            "yes"
+          ],
+          [
+            "<code>FeatureFlagsModule</code>",
+            "<code>FeatureFlagService</code>, <code>FeatureFlagGuard</code>",
+            "yes"
+          ],
+          [
+            "<code>CorrelationModule</code>",
+            "<code>CorrelationMiddleware</code> (applied to all routes)",
+            "yes"
+          ],
+          [
+            "<code>GraylogModule</code>",
+            "<code>GraylogService</code>, global interceptor and exception filter",
+            "yes"
+          ],
+          [
+            "<code>WebsocketModule.forRoot()</code>",
+            "<code>WebsocketService</code>",
+            "yes"
+          ],
+          [
+            "<code>MetricsModule</code>",
+            "Prometheus registry, global HTTP metrics interceptor",
+            "no (interceptor is global)"
+          ],
+          [
+            "<code>FileUploadModule</code>",
+            "<code>FileUploadService</code>",
+            "no — import it"
+          ]
+        ]
+      }
+    }
+  }
+}

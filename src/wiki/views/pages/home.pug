@@ -38,8 +38,8 @@ block content
           ul(class="space-y-2 text-gray-600")
             each item in tm('home.about.features.items')
               li.flex.items-start.gap-2
-                span.text-indigo-600 • 
-                span= item
+                span.text-indigo-600 •
+                span!= item
       
       //- Repositório Git
       .mt-6.pt-6.border-t.border-gray-200
@@ -84,7 +84,7 @@ block content
                 path(stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7")
               div
                 span.font-medium.text-gray-900= t('home.architecture.patterns.cqrsReady.name')
-                p.text-sm.text-gray-500= t('home.architecture.patterns.cqrsReady.description')
+                p.text-sm.text-gray-500!= t('home.architecture.patterns.cqrsReady.description')
             li.flex.items-start.gap-3
               svg(class="w-5 h-5 text-green-500 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24")
                 path(stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7")

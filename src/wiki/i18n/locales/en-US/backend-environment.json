@@ -1,0 +1,480 @@
+{
+  "backendEnvironment": {
+    "meta": { "title": "Environment variables - Backend NestJS" },
+    "badge": "Backend Guide",
+    "hero": {
+      "titlePrefix": "Environment",
+      "titleHighlight": "variables",
+      "subtitle": "Every variable the API reads, grouped by area, with its default. Copy <code>.env.example</code> to <code>.env</code> for local runs; Docker Compose uses <code>.env.docker</code>."
+    },
+    "production": {
+      "title": "Required in production",
+      "intro": "With <code>NODE_ENV=production</code> (or <code>APP_ENV=production</code> for the JWT secrets) the API refuses to start unless these are set. Outside production they fall back to insecure development values.",
+      "table": {
+        "headers": [
+          "Variable",
+          "Rule"
+        ],
+        "rows": [
+          [
+            "<code>JWT_SECRET</code>",
+            "Required. Signs access tokens."
+          ],
+          [
+            "<code>JWT_REFRESH_SECRET</code>",
+            "Required and must differ from <code>JWT_SECRET</code> in practice; the refresh secret is never derived from it."
+          ],
+          [
+            "<code>SESSION_SECRET</code>",
+            "Required, at least <strong>32 characters</strong> in every environment (startup fails otherwise). Used by the session cookie needed for X/Twitter PKCE."
+          ]
+        ]
+      },
+      "alert": {
+        "kind": "warning",
+        "title": "NODE_ENV also changes behavior",
+        "description": "<code>production</code> disables Swagger (unless <code>SWAGGER_ENABLED=true</code>) and makes session cookies <code>Secure</code>. <code>production</code> and <code>staging</code> enable the security catch-all that <a href=\"/platform/resilience#ipBlocking\">blocks IPs</a> probing unknown routes."
+      }
+    },
+    "app": {
+      "title": "Application & HTTP",
+      "table": {
+        "headers": [
+          "Variable",
+          "Default",
+          "Description"
+        ],
+        "rows": [
+          [
+            "<code>NODE_ENV</code>",
+            "<code>development</code>",
+            "<code>production</code>, <code>staging</code>, <code>development</code>, <code>test</code>"
+          ],
+          [
+            "<code>APP_NAME</code>",
+            "<code>NestJS Backend API</code>",
+            "Display name; also the default Graylog host"
+          ],
+          [
+            "<code>HOST</code> / <code>PORT</code>",
+            "<code>localhost</code> / <code>3000</code>",
+            "Bind address and port"
+          ],
+          [
+            "<code>API_VERSION</code>",
+            "<code>v1</code>",
+            "REST prefix becomes <code>/api/{API_VERSION}</code>"
+          ],
+          [
+            "<code>APP_URL</code> / <code>PUBLIC_URL</code>",
+            "empty",
+            "Public origin (canonical/OG links, always allowed by CORS). <code>APP_URL</code> wins."
+          ],
+          [
+            "<code>CORS_ORIGINS</code>",
+            "empty",
+            "Extra allowed origins, comma-separated. Applies to HTTP and WebSocket."
+          ],
+          [
+            "<code>SWAGGER_ENABLED</code>",
+            "unset",
+            "<code>true</code>/<code>1</code> serves <code>/swagger</code> in production too"
+          ],
+          [
+            "<code>COOKIE_SECURE</code>",
+            "unset",
+            "Set <code>false</code> to allow session cookies over plain HTTP in production (e.g. behind a TLS-terminating proxy that talks HTTP)"
+          ]
+        ]
+      }
+    },
+    "databases": {
+      "title": "Databases",
+      "table": {
+        "headers": [
+          "Variable",
+          "Default",
+          "Description"
+        ],
+        "rows": [
+          [
+            "<code>MONGO_URI</code>",
+            "<code>mongodb://localhost:27017/database</code>",
+            "MongoDB connection string (write model)"
+          ],
+          [
+            "<code>MONGO_POOL_MAX</code> / <code>MONGO_POOL_MIN</code>",
+            "<code>10</code> / <code>0</code>",
+            "Pool size"
+          ],
+          [
+            "<code>MONGO_POOL_IDLE</code> / <code>MONGO_POOL_TIMEOUT</code>",
+            "<code>30000</code> / <code>5000</code>",
+            "Idle close and wait-queue timeout (ms)"
+          ],
+          [
+            "<code>POSTGRES_HOST</code> / <code>POSTGRES_PORT</code>",
+            "<code>localhost</code> / <code>5432</code>",
+            "PostgreSQL server (read model)"
+          ],
+          [
+            "<code>POSTGRES_USER</code> / <code>POSTGRES_PASSWORD</code>",
+            "<code>postgres</code> / empty",
+            "Credentials"
+          ],
+          [
+            "<code>POSTGRES_DB</code>",
+            "<code>database</code>",
+            "Database name; it must already exist"
+          ],
+          [
+            "<code>POSTGRES_MIGRATIONS_RUN</code>",
+            "<code>true</code>",
+            "Apply pending migrations on boot; <code>false</code> to run them manually (<a href=\"/backend/migrations\">guide</a>)"
+          ],
+          [
+            "<code>POSTGRES_SYNCHRONIZE</code>",
+            "<code>false</code>",
+            "TypeORM auto-sync. Keep off; use migrations."
+          ],
+          [
+            "<code>POSTGRES_POOL_MAX</code> / <code>POSTGRES_POOL_MIN</code>",
+            "<code>10</code> / <code>2</code>",
+            "Pool size"
+          ],
+          [
+            "<code>POSTGRES_POOL_IDLE</code> / <code>POSTGRES_POOL_TIMEOUT</code>",
+            "<code>30000</code> / <code>5000</code>",
+            "Idle and connection timeouts (ms)"
+          ]
+        ]
+      }
+    },
+    "redis": {
+      "title": "Redis & rate limiting",
+      "table": {
+        "headers": [
+          "Variable",
+          "Default",
+          "Description"
+        ],
+        "rows": [
+          [
+            "<code>REDIS_HOST</code> / <code>REDIS_PORT</code>",
+            "<code>localhost</code> / <code>6379</code>",
+            "Server"
+          ],
+          [
+            "<code>REDIS_PASSWORD</code>",
+            "empty",
+            "Password (Compose sets one)"
+          ],
+          [
+            "<code>REDIS_DB</code>",
+            "<code>0</code>",
+            "Logical database"
+          ],
+          [
+            "<code>REDIS_TTL</code>",
+            "<code>3600</code>",
+            "Default cache TTL in seconds (<a href=\"/platform/cache\">Caching</a>)"
+          ],
+          [
+            "<code>THROTTLER_TTL</code>",
+            "<code>60000</code>",
+            "Rate-limit window (ms)"
+          ],
+          [
+            "<code>THROTTLER_LIMIT</code>",
+            "<code>120</code>",
+            "Requests per window per IP (<a href=\"/platform/resilience#rateLimit\">Rate limiting</a>)"
+          ]
+        ]
+      }
+    },
+    "kafka": {
+      "title": "Kafka",
+      "table": {
+        "headers": [
+          "Variable",
+          "Default",
+          "Description"
+        ],
+        "rows": [
+          [
+            "<code>KAFKA_BROKERS</code>",
+            "<code>localhost:9092</code>",
+            "Comma-separated broker list"
+          ],
+          [
+            "<code>KAFKA_CLIENT_ID</code>",
+            "<code>my-client</code>",
+            "Client id; the DLQ connects as <code>{KAFKA_CLIENT_ID}-dlq</code>"
+          ],
+          [
+            "<code>KAFKA_GROUP_ID</code>",
+            "<code>my-group</code>",
+            "Consumer group for your own consumers (the DLQ uses <code>nestjs-dlq</code>)"
+          ],
+          [
+            "<code>KAFKA_SSL</code>",
+            "<code>false</code>",
+            "TLS (passed to the DLQ client and the Kafka health check)"
+          ],
+          [
+            "<code>KAFKA_SASL_MECHANISM</code> / <code>_USERNAME</code> / <code>_PASSWORD</code>",
+            "<code>plain</code> / empty",
+            "SASL credentials; used when <code>KAFKA_SASL_USERNAME</code> is set"
+          ]
+        ]
+      }
+    },
+    "auth": {
+      "title": "Tokens & passwords",
+      "table": {
+        "headers": [
+          "Variable",
+          "Default",
+          "Description"
+        ],
+        "rows": [
+          [
+            "<code>JWT_SECRET</code> / <code>JWT_REFRESH_SECRET</code>",
+            "dev fallback",
+            "See <em>Required in production</em>"
+          ],
+          [
+            "<code>JWT_EXPIRATION_TIME</code>",
+            "<code>1h</code>",
+            "Access token lifetime"
+          ],
+          [
+            "<code>JWT_REFRESH_EXPIRATION_TIME</code>",
+            "<code>7d</code>",
+            "Refresh token lifetime"
+          ],
+          [
+            "<code>JWT_JITTER_SECONDS</code>",
+            "<code>60</code>",
+            "Random 0…N seconds added to token TTL to spread expirations"
+          ],
+          [
+            "<code>SESSION_SECRET</code>",
+            "dev fallback",
+            "≥ 32 characters"
+          ],
+          [
+            "<code>ARGON2_MEMORY_COST</code> / <code>ARGON2_TIME_COST</code> / <code>ARGON2_PARALLELISM</code>",
+            "<code>19456</code> / <code>2</code> / <code>1</code>",
+            "Password hashing cost (<a href=\"/platform/utilities#passwords\">details</a>)"
+          ]
+        ]
+      }
+    },
+    "messaging": {
+      "title": "Email & WhatsApp",
+      "table": {
+        "headers": [
+          "Variable",
+          "Default",
+          "Description"
+        ],
+        "rows": [
+          [
+            "<code>SMTP_HOST</code> / <code>SMTP_PORT</code>",
+            "<code>localhost</code> / <code>587</code>",
+            "SMTP server (MailHog in Compose: <code>mailhog:1025</code>)"
+          ],
+          [
+            "<code>SMTP_USER</code> / <code>SMTP_PASSWORD</code>",
+            "empty",
+            "Auth is skipped when the user is empty"
+          ],
+          [
+            "<code>SMTP_SECURE</code>",
+            "<code>false</code>",
+            "Implicit TLS (port 465)"
+          ],
+          [
+            "<code>SMTP_REQUIRE_TLS</code>",
+            "<code>true</code>",
+            "Require STARTTLS; set <code>false</code> for MailHog"
+          ],
+          [
+            "<code>SMTP_FROM</code>",
+            "<code>SMTP_USER</code> or <code>noreply@example.com</code>",
+            "Sender address (<a href=\"/email\">Email</a>)"
+          ],
+          [
+            "<code>EVOLUTION_API_URL</code> / <code>EVOLUTION_API_INSTANCE</code> / <code>EVOLUTION_API_KEY</code>",
+            "empty",
+            "WhatsApp via Evolution API (<a href=\"/whatsapp\">WhatsApp</a>)"
+          ]
+        ]
+      }
+    },
+    "storage": {
+      "title": "File storage",
+      "table": {
+        "headers": [
+          "Variable",
+          "Default",
+          "Description"
+        ],
+        "rows": [
+          [
+            "<code>MINIO_ENDPOINT</code> / <code>MINIO_PORT</code> / <code>MINIO_USE_SSL</code>",
+            "<code>localhost</code> / <code>9000</code> / <code>false</code>",
+            "S3-compatible endpoint"
+          ],
+          [
+            "<code>MINIO_ACCESS_KEY</code> / <code>MINIO_SECRET_KEY</code>",
+            "empty",
+            "Credentials"
+          ],
+          [
+            "<code>MINIO_BUCKET</code>",
+            "<code>bucket</code>",
+            "Default bucket"
+          ],
+          [
+            "<code>MINIO_PUBLIC_URL</code> / <code>MINIO_PUBLIC_READ</code>",
+            "empty / <code>false</code>",
+            "Public links vs presigned URLs (<a href=\"/platform/storage#urls\">details</a>)"
+          ]
+        ]
+      }
+    },
+    "observability": {
+      "title": "Logging & tracing",
+      "table": {
+        "headers": [
+          "Variable",
+          "Default",
+          "Description"
+        ],
+        "rows": [
+          [
+            "<code>GRAYLOG_ENABLED</code>",
+            "<code>true</code>",
+            "Ship logs via GELF; <code>false</code> for stdout only"
+          ],
+          [
+            "<code>GRAYLOG_ENDPOINT</code>",
+            "<code>http://localhost:12201/gelf</code>",
+            "GELF HTTP input"
+          ],
+          [
+            "<code>GRAYLOG_HOST</code> / <code>GRAYLOG_FACILITY</code> / <code>GRAYLOG_TIMEOUT</code>",
+            "<code>APP_NAME</code> / <code>nestjs</code> / <code>3000</code>",
+            "Source, facility, HTTP timeout (ms)"
+          ],
+          [
+            "<code>OTEL_ENABLED</code>",
+            "unset",
+            "<code>true</code> enables OpenTelemetry tracing"
+          ],
+          [
+            "<code>OTEL_EXPORTER_OTLP_ENDPOINT</code>",
+            "<code>http://localhost:4318/v1/traces</code>",
+            "OTLP/HTTP collector"
+          ],
+          [
+            "<code>OTEL_SERVICE_NAME</code>",
+            "<code>nestjs-backend</code>",
+            "Service name in traces (<a href=\"/platform/observability#tracing\">details</a>)"
+          ]
+        ]
+      }
+    },
+    "graphql": {
+      "title": "GraphQL",
+      "table": {
+        "headers": [
+          "Variable",
+          "Default",
+          "Description"
+        ],
+        "rows": [
+          [
+            "<code>GRAPHQL_PATH</code>",
+            "<code>/graphql</code>",
+            "Endpoint path"
+          ],
+          [
+            "<code>GRAPHQL_AUTO_SCHEMA_FILE</code>",
+            "<code>true</code>",
+            "<code>true</code> = in-memory schema, a path = write the SDL to that file, <code>false</code> = off"
+          ],
+          [
+            "<code>GRAPHQL_PLAYGROUND</code>",
+            "<code>false</code>",
+            "Apollo Sandbox landing page"
+          ],
+          [
+            "<code>GRAPHQL_INTROSPECTION</code>",
+            "<code>false</code>",
+            "Allow introspection queries"
+          ],
+          [
+            "<code>GRAPHQL_SORT_SCHEMA</code>",
+            "<code>false</code>",
+            "Sort the generated schema alphabetically"
+          ]
+        ]
+      }
+    },
+    "providers": {
+      "title": "Sign-in providers",
+      "intro": "Every OAuth/OIDC provider follows the same pattern, with <code>{P}</code> = <code>GOOGLE</code>, <code>FACEBOOK</code>, <code>TWITTER</code>, <code>GITHUB</code>, <code>FIGMA</code>, <code>LINKEDIN</code>, <code>SLACK</code>, <code>ATLASSIAN</code>, <code>GITLAB</code>, <code>BITBUCKET</code>, <code>DISCORD</code>, <code>TWITCH</code>, <code>STEAM</code>, <code>AMAZON</code>, <code>PATREON</code>, <code>DROPBOX</code>, <code>APPLE</code>, <code>METAMASK</code>. Each provider page under <a href=\"/auth/social\">Social authentication</a> explains how to obtain the values.",
+      "table": {
+        "headers": [
+          "Variable",
+          "Description"
+        ],
+        "rows": [
+          [
+            "<code>{P}_AUTH_ENABLED</code>",
+            "<code>true</code> or <code>1</code> turns the provider on (off by default)"
+          ],
+          [
+            "<code>{P}_CLIENT_ID</code> / <code>{P}_CLIENT_SECRET</code>",
+            "App credentials (Facebook: <code>FACEBOOK_APP_ID</code> / <code>FACEBOOK_APP_SECRET</code>)"
+          ],
+          [
+            "<code>{P}_CALLBACK_URL</code>",
+            "Redirect URI registered with the provider (default <code>http://localhost:3000/api/v1/auth/{provider}/callback</code>)"
+          ],
+          [
+            "<code>{P}_REDIRECT_ALLOWLIST</code>",
+            "Comma-separated frontend URLs allowed to receive the one-time code"
+          ],
+          [
+            "<code>{P}_OAUTH_DEFAULT_ROLES</code>",
+            "Comma-separated roles given to users created through this provider (e.g. <code>user,manager</code>)"
+          ],
+          [
+            "Apple",
+            "<code>APPLE_TEAM_ID</code>, <code>APPLE_KEY_ID</code>, <code>APPLE_PRIVATE_KEY</code> instead of a client secret"
+          ],
+          [
+            "Steam",
+            "<code>STEAM_API_KEY</code> (optional), <code>STEAM_REALM</code>; no client id/secret"
+          ],
+          [
+            "X / Twitter",
+            "<code>TWITTER_CLIENT_TYPE</code>: <code>confidential</code> (default) or <code>public</code>"
+          ],
+          [
+            "MetaMask",
+            "<code>METAMASK_DOMAIN</code>, <code>METAMASK_URI</code>, <code>METAMASK_CHAIN_IDS</code>, <code>METAMASK_STATEMENT</code>, <code>METAMASK_NONCE_TTL_SECONDS</code>"
+          ],
+          [
+            "Active Directory",
+            "<code>AD_LDAP_*</code> — see <a href=\"/auth/active-directory\">Active Directory</a>"
+          ]
+        ]
+      }
+    }
+  }
+}

@@ -13,6 +13,7 @@ import { SearchUsersQuery } from './queries/search-users.query';
 import { BulkheadService } from '@common/bulkhead/bulkhead.service';
 import { CacheService } from '@common/cache/cache.service';
 import { OutboxService } from '@common/outbox/outbox.service';
+import { WS_CHANNEL_DOMAIN } from '@common/websocket/websocket.service';
 
 export interface AsyncOperationResult {
   operationId: string;
@@ -169,12 +170,7 @@ export class UsersService {
     }
     await this.postgresRepo.update(userId, resetData);
     await this.cache.delPattern(`swr:*:users:findById:${userId}`);
-    await this.outbox.publish({
-      aggregateType: 'User',
-      aggregateId: userId,
-      eventType: 'user.password_reset_requested',
-      payload: { userId },
-    });
+    await this.publishUserEvent(userId, 'user.password_reset_requested');
   }
 
   async updatePassword(userId: string, passwordData: {
@@ -184,11 +180,19 @@ export class UsersService {
   }): Promise<void> {
     await this.postgresRepo.update(userId, passwordData, false);
     await this.cache.delPattern(`swr:*:users:findById:${userId}`);
+    await this.publishUserEvent(userId, 'user.password_changed');
+  }
+
+  /** The outbox relay forwards payload.message to payload.channel; target only the affected user. */
+  private async publishUserEvent(userId: string, event: string): Promise<void> {
     await this.outbox.publish({
       aggregateType: 'User',
       aggregateId: userId,
-      eventType: 'user.password_changed',
-      payload: { userId },
+      eventType: event,
+      payload: {
+        channel: WS_CHANNEL_DOMAIN,
+        message: { event, operationId: randomUUID(), targetUserId: userId, payload: { userId } },
+      },
     });
   }
 

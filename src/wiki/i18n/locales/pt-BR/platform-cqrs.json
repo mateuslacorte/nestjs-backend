@@ -1,0 +1,161 @@
+{
+  "platformCqrs": {
+    "meta": { "title": "CQRS e escritas assíncronas - Backend NestJS" },
+    "badge": "Plataforma · CQRS",
+    "hero": {
+      "titlePrefix": "CQRS e",
+      "titleHighlight": "escritas assíncronas",
+      "subtitle": "Endpoints de escrita respondem <strong>202 Accepted</strong> com um <code>operationId</code>. O MongoDB recebe a escrita, eventos projetam o dado no PostgreSQL e o cliente descobre o resultado por polling ou via WebSocket."
+    },
+    "overview": {
+      "title": "Como funciona",
+      "p1": "O template usa <code>@nestjs/cqrs</code> com modelo de dados dividido: <strong>MongoDB é o modelo de escrita</strong> e <strong>PostgreSQL é o modelo de leitura</strong>. Controllers nunca esperam pelos dois bancos. Eles despacham um <em>command</em>, retornam na hora, e o resto acontece por <em>eventos</em>. O módulo <code>users</code> é a implementação de referência; copie a estrutura dele para novos agregados.",
+      "table": {
+        "headers": [
+          "Peça",
+          "Papel",
+          "Exemplo em users"
+        ],
+        "rows": [
+          [
+            "Command + <code>@CommandHandler</code>",
+            "Valida a intenção, grava no MongoDB e publica um evento",
+            "<code>CreateUserCommand</code> → <code>CreateUserHandler</code>"
+          ],
+          [
+            "Evento (<code>extends DomainEvent</code>)",
+            "Fato imutável com <code>eventId</code>, <code>occurredAt</code>, <code>operationId</code>, <code>actorId</code>",
+            "<code>UserCreatedEvent</code>"
+          ],
+          [
+            "<code>@EventsHandler</code>",
+            "Projeta no PostgreSQL, invalida cache, grava no outbox e conclui a operação",
+            "<code>UserCreatedHandler</code>"
+          ],
+          [
+            "Query + <code>@QueryHandler</code>",
+            "Lê do PostgreSQL atrás do cache SWR",
+            "<code>FindUserByIdQuery</code>, <code>SearchUsersQuery</code>"
+          ],
+          [
+            "<code>@Saga()</code>",
+            "Reage a eventos emitindo novos commands",
+            "<code>UserRegistrationSaga</code> → e-mail de boas-vindas"
+          ],
+          [
+            "<code>OperationStatusService</code>",
+            "Acompanha <code>pending → completed | failed</code> no Redis",
+            "<code>GET /api/v1/operations/:id</code>"
+          ]
+        ]
+      },
+      "alert": {
+        "title": "Por que Mongo primeiro?",
+        "description": "O caminho de escrita toca um único banco, então fica rápido e simples. O PostgreSQL recebe a cópia relacional, boa para consultas, um instante depois. Se a projeção falhar, ela é reprocessada pela <a href=\"/platform/messaging#dlq\">DLQ no Kafka</a> em vez de derrubar a requisição HTTP."
+      }
+    },
+    "lifecycle": {
+      "title": "Ciclo de vida de uma escrita",
+      "intro": "O que acontece quando um usuário SUPER chama <code>POST /api/v1/users</code>:",
+      "steps": [
+        "<code>UsersService.create()</code> gera um <code>operationId</code> (UUID) e executa <code>CreateUserCommand</code> dentro do <a href=\"/platform/resilience#bulkhead\">bulkhead</a>.",
+        "<code>CreateUserHandler</code> grava <code>op:status:{operationId}</code> = <code>pending</code> no Redis (TTL de 1 h), insere o usuário no MongoDB e publica <code>UserCreatedEvent</code>. Essa parte roda dentro da requisição: e-mail ou username duplicado devolve <code>409 Conflict</code> direto ao cliente (e a operação fica <code>failed</code>).",
+        "A requisição HTTP retorna <code>202</code> com <code>{ operationId, status: \"pending\" }</code>. Daqui em diante tudo é assíncrono.",
+        "<code>UserCreatedHandler</code> faz upsert do usuário no PostgreSQL, apaga <code>swr:*:users:findById:{id}</code> e grava uma linha no <a href=\"/platform/messaging#outbox\">outbox</a>.",
+        "A operação passa a <code>completed</code> com <code>result: { userId }</code> (TTL de 24 h). Se a projeção lançar erro, o payload vai para a DLQ e é reprocessado; após a última tentativa a operação fica <code>failed</code>.",
+        "Em ~500 ms o relay do outbox publica no canal Redis <code>pubsub:events:domain</code>. Todas as instâncias da API recebem e o <code>WebsocketService</code> emite <code>user.created</code> para os sockets do admin que fez a requisição (ou para todos quando nenhum <code>actorId</code> foi informado).",
+        "<code>UserRegistrationSaga</code> vê o evento e despacha <code>SendWelcomeEmailCommand</code>."
+      ],
+      "consistency": {
+        "title": "Consistência eventual",
+        "description": "Leituras vêm do PostgreSQL, então um <code>GET /users/:id</code> logo após o 202 pode retornar 404 ou dado antigo por alguns milissegundos. Aguarde <code>completed</code> (polling ou WebSocket) antes de ler o que acabou de gravar."
+      }
+    },
+    "clientContract": {
+      "title": "Contrato com o cliente",
+      "intro": "Todo endpoint de escrita assíncrona (<code>POST</code>, <code>PATCH</code>, <code>DELETE</code> em <code>/users</code>) responde do mesmo jeito. Erros detectados durante a escrita no MongoDB (validação, conflitos <code>409</code>, <code>404</code> em update/delete) continuam voltando de forma síncrona como erros HTTP normais; só o resultado da projeção precisa de um canal de confirmação.",
+      "acceptedTitle": "1. A escrita é aceita",
+      "pollTitle": "2a. Consulte a operação (polling)",
+      "pollIntro": "Exige JWT (qualquer papel). Faça polling com backoff (ex.: 250 ms, 500 ms, 1 s…) até <code>status</code> deixar de ser <code>pending</code>.",
+      "statusTable": {
+        "headers": [
+          "status",
+          "Significado",
+          "Expira em"
+        ],
+        "rows": [
+          [
+            "<code>pending</code>",
+            "Command aceito, projeção ainda não terminou",
+            "1 h"
+          ],
+          [
+            "<code>completed</code>",
+            "Projeção concluída; <code>result</code> traz ids (ex.: <code>userId</code>)",
+            "24 h"
+          ],
+          [
+            "<code>failed</code>",
+            "Projeção falhou após todas as tentativas da DLQ (ou o command lançou erro); leia <code>error</code>",
+            "24 h"
+          ],
+          [
+            "404",
+            "Id desconhecido ou entrada expirada",
+            "—"
+          ]
+        ]
+      },
+      "wsTitle": "2b. Ou aguarde o evento no WebSocket",
+      "wsIntro": "O payload sempre inclui <code>operationId</code>, então dá para casar com a requisição. O controller e o resolver de users passam o id de quem chamou (<code>@CurrentUserId()</code>) como <code>actorId</code>, então o evento é entregue só aos sockets desse usuário (<code>targetUserId</code>). Sem <code>actorId</code> o evento vai em broadcast para todos os clientes conectados — sempre passe um em eventos que carregam dados pessoais.",
+      "wsTip": "Assine o evento antes de enviar a requisição para não perder um evento rápido. Mantenha o polling como fallback para clientes sem socket aberto. Eventos emitidos pelo módulo users: <code>user.created</code>, <code>user.updated</code>, <code>user.deleted</code>."
+    },
+    "reads": {
+      "title": "Leituras passam pelo QueryBus",
+      "p1": "Services chamam <code>queryBus.execute(new FindUserByIdQuery(id))</code> em vez de ir direto ao repositório. Os query handlers envolvem o PostgreSQL com um cache <a href=\"/platform/cache#swr\">stale-while-revalidate</a>:",
+      "items": [
+        "<code>FindUserByIdQuery</code> → cache SWR (fresco 60 s, stale 300 s) → PostgreSQL. Passar <code>includePassword</code> ignora o cache.",
+        "<code>SearchUsersQuery</code> → paginação por cursor (padrão 50, máximo 100 por página), com <code>q</code> e <code>isActive</code> opcionais.",
+        "Event handlers invalidam com <code>delPattern('swr:*:users:findById:{id}')</code>, limpando todos os namespaces (global, por tenant) de uma vez."
+      ]
+    },
+    "addFlow": {
+      "title": "Adicione um fluxo CQRS ao seu módulo",
+      "intro": "Seis passos, espelhando <code>src/modules/users</code>. O exemplo cria <code>orders</code>.",
+      "step1": "1. Command",
+      "step2": "2. Evento de domínio",
+      "step3": "3. Command handler (modelo de escrita)",
+      "step4": "4. Event handler (projeção + DLQ + outbox)",
+      "step5": "5. Registre os handlers",
+      "step6": "6. Service e controller"
+    },
+    "sagas": {
+      "title": "Sagas",
+      "p1": "Uma saga é um stream RxJS sobre todos os eventos que retorna commands. Use para efeitos colaterais que não devem travar a projeção, como e-mails, notificações ou escritas complementares.",
+      "items": [
+        "Registre a classe da saga como provider no mesmo módulo.",
+        "Mantenha sagas puras: mapeie eventos para commands. Coloque o efeito colateral no command handler, para que ele falhe e seja reprocessado de forma independente.",
+        "<code>UserDeletionSaga</code> emite <code>RevokeUserSessionsCommand</code> quando um usuário é removido."
+      ]
+    },
+    "pitfalls": {
+      "title": "Armadilhas",
+      "swallowed": {
+        "title": "Erros em event handlers nunca chegam ao cliente",
+        "description": "<code>EventBus.publish</code> é fire-and-forget. Uma exceção dentro de <code>handle()</code> não volta para quem fez a requisição HTTP. Sempre use <code>try/catch</code>, envie para a DLQ e chame <code>opStatus.fail()</code> na falha definitiva; caso contrário a operação fica <code>pending</code> até expirar."
+      },
+      "idempotency": {
+        "title": "Projeções precisam ser idempotentes",
+        "description": "A DLQ chama seu handler de novo com o mesmo payload. Use <code>upsert</code> em vez de <code>insert</code> e faça deletes tolerarem linhas inexistentes."
+      },
+      "await": {
+        "title": "Precisa da entidade na hora?",
+        "description": "Fluxos internos, como login social, chamam <code>usersService.createAndAwaitUser()</code> / <code>updateAndAwaitUser()</code>, que retornam o documento do MongoDB. O evento continua projetando no PostgreSQL de forma assíncrona."
+      },
+      "bulkhead": {
+        "title": "Capacidade",
+        "description": "Commands rodam dentro do <code>BulkheadService</code>. Quando o limite (50 simultâneos) é atingido o endpoint retorna <code>503</code> — tente de novo com backoff."
+      }
+    }
+  }
+}

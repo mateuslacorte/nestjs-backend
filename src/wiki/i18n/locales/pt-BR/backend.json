@@ -21,7 +21,7 @@
       },
       "users": {
         "title": "Módulo Users",
-        "description": "CRUD administrativo REST e GraphQL, enum Role e regras de persistência."
+        "description": "REST e GraphQL administrativos com escritas assíncronas (202 + operationId), paginação por cursor e enum Role."
       },
       "email": {
         "title": "Módulo Email",
@@ -34,6 +34,14 @@
       "websocket": {
         "title": "WebSocket",
         "description": "Gateway Socket.IO, handlers por tipo de mensagem e como criar um módulo feature."
+      },
+      "environment": {
+        "title": "Variáveis de ambiente",
+        "description": "Todas as variáveis que a API lê, padrões e o que produção exige."
+      },
+      "platform": {
+        "title": "Serviços de plataforma",
+        "description": "CQRS, cache, outbox/DLQ, resiliência, observabilidade, armazenamento e helpers de validação."
       }
     },
     "shortcuts": {

@@ -1,0 +1,30 @@
+extends ../layouts/main
+include ../mixins/doc
+
+block content
+  - const ns = 'platform'
+  +docHero(ns, 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4')
+
+  +docSection(ns, 'pages')
+    +cards(ns + '.pages.cards')
+
+  +docSection(ns, 'whichOne')
+    +table(ns + '.whichOne.table')
+
+  +docSection(ns, 'wired')
+    +p(ns + '.wired.p1')
+    +table(ns + '.wired.table')
+    +code('TypeScript', 'no imports needed for global services').
+      @Injectable()
+      export class OrdersService {
+        constructor(
+          private readonly cache: CacheService,
+          private readonly outbox: OutboxService,
+          private readonly dlq: DlqService,
+          private readonly bulkhead: BulkheadService,
+          private readonly breaker: CircuitBreakerService,
+          private readonly flags: FeatureFlagService,
+          private readonly opStatus: OperationStatusService,
+          private readonly pubSub: RedisPubSubService,
+        ) {}
+      }

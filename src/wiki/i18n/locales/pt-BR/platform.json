@@ -1,0 +1,226 @@
+{
+  "platform": {
+    "meta": { "title": "Serviços de plataforma - Backend NestJS" },
+    "badge": "Plataforma",
+    "hero": {
+      "titlePrefix": "Serviços de",
+      "titleHighlight": "plataforma",
+      "subtitle": "Os blocos transversais em <code>src/common</code> que todo módulo de funcionalidade pode usar: escritas CQRS assíncronas, cache, mensageria confiável, resiliência, observabilidade, armazenamento de arquivos e helpers de validação."
+    },
+    "pages": {
+      "title": "Guias",
+      "cards": [
+        {
+          "title": "CQRS e escritas assíncronas",
+          "href": "/platform/cqrs",
+          "description": "Commands, eventos, sagas, o contrato 202 + <code>operationId</code> e uma receita passo a passo para novos módulos."
+        },
+        {
+          "title": "Cache",
+          "href": "/platform/cache",
+          "description": "<code>CacheService</code>, stale-while-revalidate, <code>@EnableCache</code> em repositórios e cache warmers."
+        },
+        {
+          "title": "Outbox, Pub/Sub e DLQ",
+          "href": "/platform/messaging",
+          "description": "Entregue eventos após o commit, distribua para todas as instâncias e reprocesse handlers com falha via Kafka."
+        },
+        {
+          "title": "Resiliência e flags",
+          "href": "/platform/resilience",
+          "description": "Bulkhead, circuit breaker, rate limiting, feature flags e bloqueio de IP."
+        },
+        {
+          "title": "Observabilidade",
+          "href": "/platform/observability",
+          "description": "Health probes, métricas Prometheus, OpenTelemetry, correlation IDs e logs no Graylog."
+        },
+        {
+          "title": "Armazenamento de arquivos",
+          "href": "/platform/storage",
+          "description": "Upload para MinIO/S3, URLs públicas vs pré-assinadas e um endpoint de upload multipart."
+        },
+        {
+          "title": "Validação e criptografia",
+          "href": "/platform/utilities",
+          "description": "Regras globais de validação, validadores de CPF/CNPJ e helpers Argon2id para senhas."
+        },
+        {
+          "title": "Variáveis de ambiente",
+          "href": "/backend/environment",
+          "description": "Todas as variáveis que a API lê, com padrões e quais são obrigatórias em produção."
+        }
+      ]
+    },
+    "whichOne": {
+      "title": "De qual serviço eu preciso?",
+      "table": {
+        "headers": [
+          "Quero…",
+          "Use",
+          "Guia"
+        ],
+        "rows": [
+          [
+            "Responder rápido a uma escrita e confirmar depois",
+            "<code>CommandBus</code> + <code>OperationStatusService</code>",
+            "<a href=\"/platform/cqrs\">CQRS</a>"
+          ],
+          [
+            "Rodar trabalho complementar após um evento (e-mail, notificação)",
+            "<code>@Saga()</code> → command",
+            "<a href=\"/platform/cqrs#sagas\">CQRS · Sagas</a>"
+          ],
+          [
+            "Cachear uma leitura quente sem stampede",
+            "<code>cache.getOrCompute()</code>",
+            "<a href=\"/platform/cache#swr\">Cache · SWR</a>"
+          ],
+          [
+            "Cachear leituras de repositório e invalidar nas escritas",
+            "<code>@EnableCache()</code>",
+            "<a href=\"/platform/cache#decorators\">Cache · Decorators</a>"
+          ],
+          [
+            "Ter dados em cache antes da primeira requisição",
+            "<code>CacheWarmupModule.forRoot([...])</code>",
+            "<a href=\"/platform/cache#warmers\">Cache · Warmers</a>"
+          ],
+          [
+            "Notificar clientes WebSocket após um commit",
+            "<code>outbox.publish()</code> → <code>pubsub:events:domain</code>",
+            "<a href=\"/platform/messaging#outbox\">Mensageria · Outbox</a>"
+          ],
+          [
+            "Enviar uma mensagem para todas as instâncias da API",
+            "<code>pubSub.publish()</code> / <code>subscribe()</code>",
+            "<a href=\"/platform/messaging#pubsub\">Mensageria · Pub/Sub</a>"
+          ],
+          [
+            "Reprocessar um event handler que falhou",
+            "<code>dlq.registerHandler()</code> + <code>dlq.push()</code>",
+            "<a href=\"/platform/messaging#dlq\">Mensageria · DLQ</a>"
+          ],
+          [
+            "Parar de martelar uma dependência fora do ar",
+            "<code>breaker.fire(name, fn)</code>",
+            "<a href=\"/platform/resilience#circuitBreaker\">Resiliência · Circuit breaker</a>"
+          ],
+          [
+            "Limitar trabalho pesado simultâneo",
+            "<code>bulkhead.execute(fn)</code>",
+            "<a href=\"/platform/resilience#bulkhead\">Resiliência · Bulkhead</a>"
+          ],
+          [
+            "Limitar a taxa de um endpoint",
+            "<code>@Throttle()</code> / <code>@SkipThrottle()</code>",
+            "<a href=\"/platform/resilience#rateLimit\">Resiliência · Rate limiting</a>"
+          ],
+          [
+            "Liberar uma funcionalidade escondida ou para alguns usuários",
+            "<code>FeatureFlagService</code>, <code>@RequireFlag()</code>",
+            "<a href=\"/platform/resilience#featureFlags\">Resiliência · Feature flags</a>"
+          ],
+          [
+            "Seguir uma requisição pelos logs e traces",
+            "<code>X-Correlation-ID</code>, <code>CorrelationContext.get()</code>",
+            "<a href=\"/platform/observability#correlation\">Observabilidade · Correlation</a>"
+          ],
+          [
+            "Expor uma métrica de negócio",
+            "<code>makeCounterProvider</code> + <code>@InjectMetric</code>",
+            "<a href=\"/platform/observability#metrics\">Observabilidade · Métricas</a>"
+          ],
+          [
+            "Guardar arquivos de usuários",
+            "<code>FileUploadService</code>",
+            "<a href=\"/platform/storage\">Armazenamento</a>"
+          ],
+          [
+            "Validar CPF/CNPJ ou gerar hash de senha",
+            "<code>@ValidCpf()</code>, <code>@ValidCnpj()</code>, <code>hashPassword()</code>",
+            "<a href=\"/platform/utilities\">Validação e criptografia</a>"
+          ]
+        ]
+      }
+    },
+    "wired": {
+      "title": "Já registrados no AppModule",
+      "p1": "Todos esses módulos são registrados uma única vez em <code>src/app.module.ts</code>. Os globais podem ser injetados em qualquer lugar sem adicionar o módulo aos seus <code>imports</code>.",
+      "table": {
+        "headers": [
+          "Módulo",
+          "Exporta",
+          "Global"
+        ],
+        "rows": [
+          [
+            "<code>CacheModule</code>",
+            "<code>CacheService</code>, <code>'REDIS_CLIENT'</code>",
+            "sim"
+          ],
+          [
+            "<code>PubSubModule</code>",
+            "<code>RedisPubSubService</code>",
+            "sim"
+          ],
+          [
+            "<code>OutboxModule</code>",
+            "<code>OutboxService</code> (+ relay)",
+            "sim"
+          ],
+          [
+            "<code>DlqModule</code>",
+            "<code>DlqService</code>",
+            "sim"
+          ],
+          [
+            "<code>OperationsModule</code>",
+            "<code>OperationStatusService</code>, <code>GET /api/v1/operations/:id</code>",
+            "sim"
+          ],
+          [
+            "<code>BulkheadModule</code>",
+            "<code>BulkheadService</code>",
+            "sim"
+          ],
+          [
+            "<code>CircuitBreakerModule</code>",
+            "<code>CircuitBreakerService</code>",
+            "sim"
+          ],
+          [
+            "<code>FeatureFlagsModule</code>",
+            "<code>FeatureFlagService</code>, <code>FeatureFlagGuard</code>",
+            "sim"
+          ],
+          [
+            "<code>CorrelationModule</code>",
+            "<code>CorrelationMiddleware</code> (aplicado a todas as rotas)",
+            "sim"
+          ],
+          [
+            "<code>GraylogModule</code>",
+            "<code>GraylogService</code>, interceptor e exception filter globais",
+            "sim"
+          ],
+          [
+            "<code>WebsocketModule.forRoot()</code>",
+            "<code>WebsocketService</code>",
+            "sim"
+          ],
+          [
+            "<code>MetricsModule</code>",
+            "Registry do Prometheus, interceptor global de métricas HTTP",
+            "não (o interceptor é global)"
+          ],
+          [
+            "<code>FileUploadModule</code>",
+            "<code>FileUploadService</code>",
+            "não — importe-o"
+          ]
+        ]
+      }
+    }
+  }
+}

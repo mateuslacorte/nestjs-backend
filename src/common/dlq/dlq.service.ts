@@ -2,6 +2,7 @@ import { Injectable, OnApplicationShutdown, OnModuleDestroy, OnModuleInit } from
 import { ConfigService } from '@nestjs/config';
 import { Admin, Consumer, Kafka, KafkaMessage, Producer, logLevel } from 'kafkajs';
 import { Counter, register } from '@prometheus-io/client';
+import { KafkaSecurityConfig, kafkaSecurityOptions } from '@config/kafka-client.util';
 
 export type DlqHandler = (payload: unknown) => Promise<void>;
 
@@ -54,6 +55,7 @@ export class DlqService implements OnModuleInit, OnModuleDestroy, OnApplicationS
       clientId: `${clientId}-dlq`,
       brokers,
       logLevel: logLevel.WARN,
+      ...kafkaSecurityOptions(this.config.get<KafkaSecurityConfig>('kafka')),
     });
 
     this.admin = this.kafka.admin();

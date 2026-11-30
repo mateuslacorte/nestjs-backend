@@ -14,23 +14,24 @@
       "framework": {
         "title": "Framework",
         "items": [
-          "NestJS 11.x",
+          "NestJS 11.x on Fastify",
           "TypeScript",
-          "Node.js"
+          "@nestjs/cqrs (commands, events, sagas)"
         ]
       },
       "databases": {
         "title": "Databases",
         "items": [
-          "MongoDB (Mongoose + pool)",
-          "PostgreSQL (TypeORM + pool)"
+          "MongoDB — write model (Mongoose + pool)",
+          "PostgreSQL — read model (TypeORM + migrations)"
         ]
       },
       "cacheMessaging": {
         "title": "Cache & Messaging",
         "items": [
-          "Redis (ioredis)",
-          "Apache Kafka"
+          "Redis — cache, Pub/Sub, rate limits, flags",
+          "Apache Kafka — dead-letter queue",
+          "Transactional outbox"
         ]
       },
       "storageApis": {
@@ -53,16 +54,16 @@
       "services": {
         "title": "Services",
         "items": [
-          "Graylog (GELF Logging)",
-          "SMTP / MailHog (Email)",
-          "WhatsApp (Evolution API)",
-          "Terminus (/health)"
+          "Graylog (GELF logging)",
+          "Prometheus metrics · OpenTelemetry",
+          "SMTP / MailHog · WhatsApp (Evolution API)",
+          "Terminus health checks"
         ]
       }
     },
     "config": {
       "title": "Configuration and Environment Variables",
-      "intro": "All configuration is centralized through config files in <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">src/config/</code> and accessed via <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">ConfigService</code>. Environment variables are loaded automatically.",
+      "intro": "All configuration is centralized in <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">src/config/</code> files registered with <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">ConfigModule</code> and read through <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">ConfigService</code>. The full list of variables, defaults and production requirements is on <a href=\"/backend/environment\" class=\"text-indigo-600 hover:underline\">Environment variables</a>.",
       "files": {
         "title": "Config Files",
         "items": {
@@ -95,7 +96,9 @@
           "minio": "<code class=\"px-2 py-1 bg-gray-100 rounded\">minio.config.ts</code> - MinIO storage",
           "graylog": "<code class=\"px-2 py-1 bg-gray-100 rounded\">graylog.config.ts</code> - Graylog logging (GELF)",
           "graphql": "<code class=\"px-2 py-1 bg-gray-100 rounded\">graphql.config.ts</code> - GraphQL",
-          "whatsapp": "<code class=\"px-2 py-1 bg-gray-100 rounded\">whatsapp.config.ts</code> - WhatsApp API"
+          "whatsapp": "<code class=\"px-2 py-1 bg-gray-100 rounded\">whatsapp.config.ts</code> - WhatsApp API",
+          "throttler": "<code class=\"px-2 py-1 bg-gray-100 rounded\">throttler.config.ts</code> - Rate limiting",
+          "cors": "<code class=\"px-2 py-1 bg-gray-100 rounded\">cors.config.ts</code> - Allowed HTTP/WebSocket origins"
         }
       },
       "usage": {
@@ -110,44 +113,52 @@
       "title": "Request Flow",
       "steps": {
         "clientRequest": {
-          "title": "1. Client sends HTTP request",
-          "description": "Request arrives at the NestJS server with headers (Authorization, Content-Type, etc.)"
+          "title": "Client sends an HTTP request",
+          "description": "Fastify receives it. Wiki pages and <code class=\"px-1 py-0.5 bg-gray-100 rounded\">/health</code> live at the root; REST routes live under <code class=\"px-1 py-0.5 bg-gray-100 rounded\">/api/v1</code>."
+        },
+        "correlation": {
+          "title": "Correlation ID",
+          "description": "<code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">CorrelationMiddleware</code> reuses or generates <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">X-Correlation-ID</code> and makes it available to logs and traces. See <a href=\"/platform/observability#correlation\" class=\"text-indigo-600 hover:underline\">Observability</a>."
         },
         "securityMiddleware": {
-          "title": "2. Security (IP / catch-all)",
-          "description": "<code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">SecurityModule</code> tracks invalid API routes and can block IPs (catch-all in production/staging). Admin API under <code class=\"px-1 py-0.5 bg-gray-100 rounded\">/api/v1/security</code> — see the <a href=\"/security\" class=\"text-indigo-600 hover:underline\">Security</a> page."
+          "title": "Blocked IP guard",
+          "description": "<code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">BlockedIpGuard</code> (global) rejects IPs the <a href=\"/security\" class=\"text-indigo-600 hover:underline\">Security</a> module blocked for probing unknown routes (production/staging)."
+        },
+        "throttling": {
+          "title": "Rate limiting",
+          "description": "<code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">ThrottlerGuard</code> (global, Redis-backed) allows 120 requests per minute per IP by default; auth routes are stricter. Returns 429 when exceeded."
         },
         "jwtAuth": {
-          "title": "3. JWT Authentication",
-          "description": "<code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">JwtAuthGuard</code> validates the JWT token. Routes marked with <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">@Public()</code> are skipped."
+          "title": "JWT authentication",
+          "description": "<code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">JwtAuthGuard</code> validates the bearer token and checks it was not revoked. Routes marked <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">@Public()</code> skip it."
         },
         "rolesAuth": {
-          "title": "4. Role Authorization",
-          "description": "<code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">RolesGuard</code> checks whether the user has the required roles defined via <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">@Roles()</code>"
+          "title": "Role authorization",
+          "description": "<code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">RolesGuard</code> checks the roles required by <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">@Roles()</code>."
         },
-        "cacheInterceptor": {
-          "title": "5. Cache Interceptor",
-          "description": "<code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">TypeOrmCacheInterceptor</code> or <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">MongooseCacheInterceptor</code> checks for cached data in Redis"
+        "interceptors": {
+          "title": "Interceptors",
+          "description": "Global <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">MetricsInterceptor</code> (Prometheus timing) and <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">GraylogInterceptor</code> (request/response logs with secrets redacted). Routes can add <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">@Audit()</code>."
+        },
+        "validation": {
+          "title": "Validation",
+          "description": "The global <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">ValidationPipe</code> whitelists and validates the DTO; unknown properties are rejected with 400."
         },
         "controller": {
-          "title": "6. Controller/Resolver",
-          "description": "Request reaches the controller (REST) or resolver (GraphQL)"
+          "title": "Controller or resolver",
+          "description": "The request reaches the REST controller or the GraphQL resolver."
         },
         "serviceLayer": {
-          "title": "7. Service Layer",
-          "description": "Business logic runs in the service, which uses repositories for data access"
+          "title": "Service → CommandBus / QueryBus",
+          "description": "Writes dispatch a command inside the bulkhead and return <strong>202</strong> with an <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">operationId</code>. Reads execute a query. See <a href=\"/platform/cqrs\" class=\"text-indigo-600 hover:underline\">CQRS & async writes</a>."
         },
         "repositoryPattern": {
-          "title": "8. Repository Pattern",
-          "description": "The module service injects the chosen repository — <strong>PostgreSQL</strong> (TypeORM) and/or <strong>MongoDB</strong> (Mongoose) — based on domain needs. Two repositories per domain allow a single database or CQRS (commands in one, queries in the other)."
+          "title": "Handlers and repositories",
+          "description": "Command handlers write to MongoDB and publish events; event handlers project into PostgreSQL, invalidate the cache and write an outbox entry; query handlers read PostgreSQL through the SWR cache."
         },
-        "logging": {
-          "title": "9. Logging (Graylog)",
-          "description": "Interceptor and exception filter send structured GELF logs to Graylog (when <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">GRAYLOG_ENABLED=true</code>)."
-        },
-        "responseCache": {
-          "title": "10. Response and Cache",
-          "description": "Data is returned to the client and, when applicable, stored in Redis for subsequent requests"
+        "response": {
+          "title": "Response and asynchronous follow-up",
+          "description": "The HTTP response is sent. The outbox relay then pushes the domain event to WebSocket clients, and failed projections are retried through the Kafka DLQ. Errors anywhere are logged by <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">GraylogExceptionFilter</code>."
         }
       }
     },
@@ -155,13 +166,14 @@
       "title": "Cache System",
       "howItWorks": {
         "title": "How It Works",
-        "description": "The cache system uses <strong>Redis</strong> as an intermediate layer to store results from frequent queries, reducing database load and improving response time."
+        "description": "<strong>Redis</strong> sits in front of PostgreSQL and MongoDB. Caching happens in code (services, query handlers and repositories), not in an HTTP interceptor, so cached data is shared by REST, GraphQL and internal callers."
       },
       "interceptors": {
-        "title": "Cache Interceptors",
-        "typeOrm": "<code class=\"text-indigo-600\">TypeOrmCacheInterceptor</code> - Cache for TypeORM queries (PostgreSQL)",
-        "mongoose": "<code class=\"text-indigo-600\">MongooseCacheInterceptor</code> - Cache for Mongoose queries (MongoDB)",
-        "service": "<code class=\"text-indigo-600\">CacheService</code> - Centralized service for cache management"
+        "title": "Cache layers",
+        "service": "<code class=\"text-indigo-600\">CacheService</code> — get/set/del/delPattern primitives (global)",
+        "swr": "<code class=\"text-indigo-600\">getOrCompute()</code> — stale-while-revalidate, used by query handlers",
+        "decorator": "<code class=\"text-indigo-600\">@EnableCache()</code> — caches repository reads, invalidates on write methods",
+        "warmers": "<code class=\"text-indigo-600\">CacheWarmupModule</code> — pre-loads hot keys on boot"
       },
       "redisConfig": {
         "title": "Redis Configuration",
@@ -171,21 +183,22 @@
         }
       },
       "flow": {
-        "title": "Cache Flow",
+        "title": "Read flow (stale-while-revalidate)",
         "steps": [
-          "Request reaches the cache interceptor",
-          "Interceptor checks if a key exists in Redis",
-          "If it exists: return cached data (cache hit)",
-          "If not: run the database query, store in Redis, and return (cache miss)",
-          "Data expires automatically after the configured TTL"
+          "The query handler asks for <code class=\"px-1 py-0.5 bg-gray-100 rounded\">swr:{namespace}:{key}</code>",
+          "Fresh entry (younger than <code class=\"px-1 py-0.5 bg-gray-100 rounded\">freshTtl</code>): return it",
+          "Stale entry (younger than <code class=\"px-1 py-0.5 bg-gray-100 rounded\">staleTtl</code>): return it and refresh in the background",
+          "Missing or expired: read PostgreSQL, store, return",
+          "Event handlers delete the key after every write, so the next read is fresh"
         ]
-      }
+      },
+      "more": "Details, key conventions and pitfalls: <a href=\"/platform/cache\" class=\"text-indigo-600 hover:underline\">Caching</a>."
     },
     "persistence": {
-      "title": "Persistence: Mongo, Postgres, and CQRS-ready",
+      "title": "Persistence: MongoDB writes, PostgreSQL reads",
       "templatePattern": {
-        "title": "Template pattern",
-        "description": "The template keeps <strong>MongoDB</strong> and <strong>PostgreSQL</strong> in the stack. Each domain can have two repositories; the service chooses one database or both (CQRS). There is no mandatory command/query split — the choice is per module."
+        "title": "Split write and read models",
+        "description": "The template runs CQRS for real: <strong>MongoDB</strong> receives every write, and <strong>PostgreSQL</strong> holds the query-friendly copy that all reads use. Event handlers keep PostgreSQL in sync, with retries through the Kafka DLQ. Each domain has two repositories (<code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">UserMongoRepository</code>, <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">UserPostgresRepository</code>). Follow <a href=\"/platform/cqrs#addFlow\" class=\"text-indigo-600 hover:underline\">the recipe</a> to add a new aggregate."
       },
       "connectionPools": {
         "title": "Connection pools",
@@ -198,38 +211,39 @@
       "postgres": {
         "title": "PostgreSQL",
         "items": [
-          "Relational, typed schema (TypeORM)",
-          "Schema via TypeORM migrations (see <a href=\"/backend/migrations\" class=\"text-indigo-600 hover:underline\">/backend/migrations</a>) — synchronize off",
-          "Repository: <code class=\"px-1 py-0.5 bg-blue-100 rounded\">ResourcePostgresRepository</code>",
-          "Use as the single source of truth or as the query side in CQRS"
+          "Read model: every query goes here (through the SWR cache)",
+          "Schema managed with TypeORM migrations (see <a href=\"/backend/migrations\" class=\"text-indigo-600 hover:underline\">/backend/migrations</a>) — synchronize off",
+          "Repository: <code class=\"px-1 py-0.5 bg-blue-100 rounded\">UserPostgresRepository</code> (upserts from event handlers)",
+          "Also hosts audit logs, blocked IPs and the outbox table"
         ]
       },
       "mongo": {
         "title": "MongoDB",
         "items": [
-          "Flexible document schema (Mongoose)",
-          "Repository: <code class=\"px-1 py-0.5 bg-green-100 rounded\">ResourceMongoRepository</code>",
-          "Use alone or as the command side in CQRS"
+          "Write model: command handlers insert/update/delete here",
+          "Repository: <code class=\"px-1 py-0.5 bg-green-100 rounded\">UserMongoRepository</code>",
+          "Uniqueness checks (email, username) happen here, inside the request",
+          "Optional Mongo outbox (<code class=\"px-1 py-0.5 bg-green-100 rounded\">outbox_events</code>)"
         ]
       },
       "singleDbExample": {
-        "title": "Example: single database",
+        "title": "Reads",
         "codeHeader": {
           "language": "TypeScript",
-          "context": "ResourceService"
+          "context": "UsersService (reads)"
         }
       },
       "cqrsExample": {
-        "title": "Example: enable CQRS",
-        "description": "Inject both repositories in the service: commands in one database, queries in the other. Optionally sync with Kafka for eventual consistency.",
+        "title": "Writes",
+        "description": "Writes go through the CommandBus. The MongoDB write happens inside the request; the PostgreSQL projection, cache invalidation and WebSocket notification happen asynchronously.",
         "codeHeader": {
           "language": "TypeScript",
-          "context": "ResourceService (CQRS)"
+          "context": "UsersService (writes)"
         }
       },
       "alert": {
-        "title": "Mongo or Postgres",
-        "description": "You can use Postgres only, Mongo only, or both (CQRS). The choice is in the service/module without removing the other database infrastructure from the project."
+        "title": "Eventual consistency",
+        "description": "A read right after a write can briefly miss the change. Clients wait for the operation to complete (GET /api/v1/operations/:id or the WebSocket event) before reading."
       }
     },
     "relationships": {
@@ -243,45 +257,42 @@
           },
           "mongo": {
             "label": "MongoDB",
-            "subtitle": "Available / CQRS"
+            "subtitle": "Write model"
           },
           "postgres": {
             "label": "PostgreSQL",
-            "subtitle": "Persistence / queries"
+            "subtitle": "Read model"
           },
           "redis": {
             "label": "Redis",
-            "subtitle": "Cache"
+            "subtitle": "Cache · Pub/Sub · flags"
           },
           "kafka": {
             "label": "Kafka",
-            "subtitle": "Messaging"
+            "subtitle": "Dead-letter queue"
           },
           "minio": {
             "label": "MinIO",
-            "subtitle": "Storage"
+            "subtitle": "File storage"
           },
           "graylog": {
             "label": "Graylog",
-            "subtitle": "GELF Logs"
+            "subtitle": "GELF logs"
           }
         }
       },
       "items": {
-        "nestjsDatabases": "<strong class=\"text-gray-900\">NestJS ↔ MongoDB/PostgreSQL:</strong> The framework communicates with databases through Mongoose and TypeORM; the service chooses which repository to use",
-        "nestjsRedis": "<strong class=\"text-gray-900\">NestJS ↔ Redis:</strong> Cache interceptors use Redis to store results",
-        "nestjsKafka": "<strong class=\"text-gray-900\">NestJS ↔ Kafka:</strong> Events and messages are published/consumed via Kafka (useful for projecting data in CQRS)",
-        "nestjsMinio": "<strong class=\"text-gray-900\">NestJS ↔ MinIO:</strong> File upload and download via S3-compatible API",
-        "nestjsGraylog": "<strong class=\"text-gray-900\">NestJS ↔ Graylog:</strong> Structured logs via GELF HTTP (interceptor + exception filter)",
-        "mongoPostgres": "<strong class=\"text-gray-900\">MongoDB ↔ PostgreSQL (optional):</strong> In a CQRS design, synchronization via Kafka events or async processes"
+        "nestjsDatabases": "<strong class=\"text-gray-900\">NestJS ↔ MongoDB/PostgreSQL:</strong> Command handlers write to MongoDB; event handlers project into PostgreSQL; query handlers read PostgreSQL",
+        "nestjsRedis": "<strong class=\"text-gray-900\">NestJS ↔ Redis:</strong> Cache (SWR and repository decorators), operation status, feature flags, rate-limit counters and Pub/Sub for WebSocket fan-out",
+        "nestjsKafka": "<strong class=\"text-gray-900\">NestJS ↔ Kafka:</strong> Dead-letter queue (<code>dlq.events</code>, <code>dlq.dead</code>) that retries failed event handlers with backoff",
+        "nestjsMinio": "<strong class=\"text-gray-900\">NestJS ↔ MinIO:</strong> <code>FileUploadService</code> stores files and returns public or presigned URLs",
+        "nestjsGraylog": "<strong class=\"text-gray-900\">NestJS ↔ Graylog:</strong> Every <code>console.*</code> call plus request/response logs via GELF HTTP",
+        "mongoPostgres": "<strong class=\"text-gray-900\">MongoDB → PostgreSQL:</strong> Kept in sync by domain events, with DLQ retries; the transactional outbox then notifies clients through Redis"
       }
     },
     "samples": {
       "accessConfig": "// Access configuration",
-      "redisTtl": "# Time to Live in seconds",
-      "commands": "// commands",
-      "queries": "// queries",
-      "publishKafkaEvent": "// publish Kafka event to project into Postgres..."
+      "redisTtl": "# Time to Live in seconds"
     }
   }
 }

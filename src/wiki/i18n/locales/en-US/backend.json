@@ -21,7 +21,7 @@
       },
       "users": {
         "title": "Users module",
-        "description": "Administrative CRUD over REST and GraphQL, Role enum, and persistence rules."
+        "description": "Administrative REST and GraphQL with async writes (202 + operationId), cursor pagination and the Role enum."
       },
       "email": {
         "title": "Email module",
@@ -34,6 +34,14 @@
       "websocket": {
         "title": "WebSocket",
         "description": "Socket.IO gateway, type-based message handlers, and how to create a feature module."
+      },
+      "environment": {
+        "title": "Environment variables",
+        "description": "Every variable the API reads, defaults, and what production requires."
+      },
+      "platform": {
+        "title": "Platform services",
+        "description": "CQRS, caching, outbox/DLQ, resilience, observability, storage and validation helpers."
       }
     },
     "shortcuts": {

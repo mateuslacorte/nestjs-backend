@@ -1,8 +1,6 @@
 {
   "users": {
-    "meta": {
-      "title": "Users - Backend NestJS"
-    },
+    "meta": { "title": "Users - Backend NestJS" },
     "badge": "Módulo Users",
     "hero": {
       "titlePrefix": "Gestão de",
@@ -15,17 +13,17 @@
       "persistence": {
         "title": "Persistência",
         "items": [
-          "Entity TypeORM (PostgreSQL) — store ativo usado pelo UsersService",
-          "Schema Mongoose (MongoDB) — dual-ready; repositório registrado mas não injetado no service",
-          "Cache com invalidação nos padrões typeorm:users:user:* / mongoose:users:user:* em escritas"
+          "MongoDB (Mongoose) — modelo de escrita: criação, atualização e remoção acontecem aqui primeiro",
+          "PostgreSQL (TypeORM) — modelo de leitura: toda consulta lê daqui, mantido em sincronia pelos event handlers",
+          "Leituras por id passam por um cache stale-while-revalidate (<code>swr:*:users:findById:{id}</code>), limpo após cada escrita — veja <a href=\"/platform/cqrs\">CQRS e escritas assíncronas</a>"
         ]
       },
       "surfaces": {
         "title": "Superfícies",
         "items": [
-          "REST sob o prefixo da API /users — JWT + roles exigidas pela rota",
-          "GraphQL — mesmas operações, JWT + roles exigidas pela operação",
-          "Sem endpoints @Public() neste módulo"
+          "REST sob o prefixo da API /users — JWT + papel SUPER",
+          "GraphQL — as mesmas operações, JWT + papel SUPER",
+          "Nenhum endpoint @Public() neste módulo"
         ]
       }
     },
@@ -81,40 +79,40 @@
     },
     "rest": {
       "title": "API REST",
-      "intro": "Prefixo global da API: use o Bearer JWT de um usuário que possua as roles exigidas pelas rotas.",
+      "intro": "Todas as rotas exigem um Bearer JWT de um usuário com papel <code>super</code>. Escritas são assíncronas: retornam <strong>202</strong> com um <code>operationId</code> (veja abaixo).",
       "create": {
         "title": "Criar usuário",
-        "description": "Cria usuário. Conflito (409) se email ou username já existirem.",
+        "description": "Grava o usuário no MongoDB e retorna 202 com um operationId. E-mail ou username duplicado falha na hora com 409.",
         "codeHeader": { "label": "HTTP Request", "context": "POST" }
       },
       "list": {
         "title": "Listar usuários",
-        "description": "Retorna todos os usuários.",
+        "description": "Paginação por cursor: parâmetros cursor (nextCursor da página anterior), limit (padrão 50, máximo 100), q (busca em e-mail, username, nome e sobrenome) e isActive. Retorna { items, nextCursor }.",
         "codeHeader": { "label": "HTTP Request", "context": "GET" }
       },
       "get": {
         "title": "Buscar por ID",
-        "description": "Retorna um usuário pelo UUID.",
+        "description": "Retorna um usuário pelo UUID (sem senha), ou 404. Servido pelo cache SWR.",
         "codeHeader": { "label": "HTTP Request", "context": "GET :id" }
       },
       "update": {
         "title": "Atualizar",
-        "description": "Atualização parcial. Re-hash de senha se enviada e ainda não for Argon2.",
+        "description": "Atualização parcial. Refaz o hash da senha se enviada e ainda não for Argon2. Retorna 202 com um operationId; 404 se o usuário não existir.",
         "codeHeader": { "label": "HTTP Request", "context": "PATCH" }
       },
       "delete": {
         "title": "Remover",
-        "description": "Remove o usuário e retorna o snapshot.",
+        "description": "Remove o usuário e revoga suas sessões (via saga). Retorna 202 com um operationId.",
         "codeHeader": { "label": "HTTP Request", "context": "DELETE" }
       }
     },
     "graphql": {
       "title": "GraphQL",
-      "description": "Operações no path GraphQL da aplicação. Envie Authorization: Bearer &lt;token&gt;. O schema expõe o enum Role. Campos retornados: id, username, firstName, lastName, email, isActive, roles (password não é exposto).",
+      "description": "Operações no caminho GraphQL da aplicação, papel SUPER obrigatório. Envie Authorization: Bearer &lt;token&gt;. Queries retornam os campos de UserModel (id, username, firstName, lastName, email, isActive, roles; a senha nunca é exposta). Mutations são assíncronas e retornam { operationId, status }, como as escritas REST.",
       "queries": {
         "title": "Queries",
         "users": {
-          "title": "users — listar todos",
+          "title": "users — busca com paginação por cursor",
           "codeHeader": { "label": "GraphQL", "context": "query users" }
         },
         "user": {
@@ -145,10 +143,11 @@
     "businessRules": {
       "title": "Regras de negócio",
       "items": [
-        "Email e username únicos (ConflictException)",
-        "Argon2id com ARGON2_*; não re-hash se o valor já for Argon2",
-        "Helpers: updateRoles, addRole, removeRole, replaceRole (tipados com Role)",
-        "Cache @EnableCache / @CacheTTL(1800) em create, findAll, update, remove; @NoCache em finders pontuais"
+        "E-mail e username únicos, verificados no MongoDB dentro da requisição (409 ConflictException)",
+        "Argon2id com as variáveis ARGON2_*; um valor que já é hash Argon2 não é refeito",
+        "Toda escrita roda dentro do bulkhead (503 quando já há 50 commands em andamento)",
+        "Os repositórios usam @EnableCache(): leituras ficam em cache por REDIS_TTL e métodos de escrita limpam typeorm:users:* / mongoose:users:*",
+        "Remover um usuário dispara a UserDeletionSaga → RevokeUserSessionsCommand; criar um dispara o e-mail de boas-vindas"
       ]
     },
     "authVsUsers": {
@@ -191,6 +190,16 @@
       "bearer": "Authorization: Bearer <access_token>",
       "createBody": "roles opcional — só valores do enum Role",
       "strongPassword": "Senha forte obrigatória"
+    },
+    "async": {
+      "title": "Escritas assíncronas",
+      "p1": "<code>POST</code>, <code>PATCH</code> e <code>DELETE</code> (e as mutations GraphQL) gravam no MongoDB e retornam antes de o PostgreSQL ser atualizado. Confirme o resultado antes de ler o usuário de novo:",
+      "items": [
+        "Faça polling em <code>GET /api/v1/operations/:operationId</code> até <code>status</code> ser <code>completed</code> ou <code>failed</code> (entradas expiram em 24 h).",
+        "Ou escute no WebSocket os eventos <code>user.created</code>, <code>user.updated</code> ou <code>user.deleted</code>; o payload traz o mesmo <code>operationId</code>.",
+        "Os eventos vão só para os sockets do admin que fez a mudança (o controller e o resolver passam <code>@CurrentUserId()</code> como <code>actorId</code>).",
+        "Um <code>GET /users/:id</code> logo após o 202 ainda pode retornar 404 ou dado antigo. Ciclo completo: <a href=\"/platform/cqrs\">CQRS e escritas assíncronas</a>."
+      ]
     }
   }
 }

@@ -259,6 +259,24 @@ html(lang=htmlLang)
         background-clip: text;
       }
 
+      .doc > code,
+      .doc :not(pre) > code {
+        background: #f1f5f9;
+        color: #4338ca;
+        padding: 0.1rem 0.4rem;
+        border-radius: 4px;
+        font-size: 0.85em;
+        word-break: break-word;
+      }
+
+      .doc a:not(.endpoint-card) {
+        color: #4f46e5;
+      }
+
+      .doc a:not(.endpoint-card):hover {
+        text-decoration: underline;
+      }
+
   body(class="bg-gray-50 min-h-screen")
     .flex.min-h-screen
       //- Sidebar
@@ -284,7 +302,17 @@ html(lang=htmlLang)
         
         nav(class="p-4")
           -
-            const isBackendNav = currentPage === 'backend' || currentPage === 'backend-install' || currentPage === 'backend-migrations'
+            const isBackendNav = currentPage === 'backend' || currentPage === 'backend-install' || currentPage === 'backend-migrations' || currentPage === 'backend-environment'
+            const isPlatformNav = typeof currentPage === 'string' && currentPage.indexOf('platform') === 0
+            const platformLinks = [
+              ['/platform/cqrs', 'platform-cqrs', 'platformCqrs'],
+              ['/platform/cache', 'platform-cache', 'platformCache'],
+              ['/platform/messaging', 'platform-messaging', 'platformMessaging'],
+              ['/platform/resilience', 'platform-resilience', 'platformResilience'],
+              ['/platform/observability', 'platform-observability', 'platformObservability'],
+              ['/platform/storage', 'platform-storage', 'platformStorage'],
+              ['/platform/utilities', 'platform-utilities', 'platformUtilities']
+            ]
             const isAdNav = currentPage === 'auth-active-directory' || currentPage === 'auth-active-directory-ldap' || currentPage === 'auth-active-directory-ldaps'
             const isSocialNav = currentPage === 'auth-social' || (typeof currentPage === 'string' && currentPage.indexOf('auth-social-') === 0)
             const isSecurityNav = currentPage === 'security' || currentPage === 'security-audit'
@@ -312,7 +340,25 @@ html(lang=htmlLang)
                 span= t('nav.backendInstall')
               a(href=wikiPath('/backend/migrations') class=`sidebar-link block px-3 py-2 pl-6 text-sm text-gray-700 border-l-2 border-transparent rounded-r ${currentPage === 'backend-migrations' ? 'active' : ''}`)
                 span= t('nav.backendMigrations')
-          
+              a(href=wikiPath('/backend/environment') class=`sidebar-link block px-3 py-2 pl-6 text-sm text-gray-700 border-l-2 border-transparent rounded-r ${currentPage === 'backend-environment' ? 'active' : ''}`)
+                span= t('nav.backendEnvironment')
+
+          .mb-6
+            p(class="text-xs font-semibold text-gray-400 uppercase tracking-wider px-3 mb-2")= t('nav.platformGroup')
+            details.sidebar-collapsible(open=isPlatformNav)
+              summary
+                a(
+                  href=wikiPath('/platform')
+                  class=`sidebar-link block px-3 py-2 text-sm text-gray-700 border-l-2 border-transparent rounded-r ${currentPage === 'platform' ? 'active' : ''}`
+                  onclick='event.stopPropagation()'
+                )
+                  span= t('nav.platformOverview')
+                svg(class="sidebar-chevron mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true")
+                  path(stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7")
+              each link in platformLinks
+                a(href=wikiPath(link[0]) class=`sidebar-link block px-3 py-2 pl-6 text-sm text-gray-700 border-l-2 border-transparent rounded-r ${currentPage === link[1] ? 'active' : ''}`)
+                  span= t('nav.' + link[2])
+
           .mb-6
             p(class="text-xs font-semibold text-gray-400 uppercase tracking-wider px-3 mb-2")= t('nav.authGroup')
             a(href=wikiPath('/auth') class=`sidebar-link block px-3 py-2 text-sm text-gray-700 border-l-2 border-transparent rounded-r ${currentPage === 'auth' ? 'active' : ''}`)

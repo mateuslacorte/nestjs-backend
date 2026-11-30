@@ -80,6 +80,42 @@ export const WIKI_SEO = {
             description:
                 'PostgreSQL TypeORM migrations in the NestJS Boilerplate — synchronize off, boot-time migrationsRun, CLI generate/run/revert, and Docker volume notes.',
         },
+        'backend-environment': {
+            description:
+                'Environment variable reference for the NestJS Boilerplate — defaults for app, databases, Redis, Kafka, JWT, SMTP, MinIO, Graylog, OpenTelemetry, GraphQL and sign-in providers, plus production requirements.',
+        },
+        platform: {
+            description:
+                'Platform services in the NestJS Boilerplate — CQRS async writes, Redis caching, outbox, Pub/Sub, Kafka DLQ, circuit breaker, bulkhead, feature flags, metrics, tracing and file storage.',
+        },
+        'platform-cqrs': {
+            description:
+                'CQRS with NestJS — commands, events, sagas, MongoDB write model, PostgreSQL read model, 202 Accepted with operationId, operation polling and WebSocket confirmation.',
+        },
+        'platform-cache': {
+            description:
+                'Redis caching in NestJS — CacheService, stale-while-revalidate getOrCompute, @EnableCache repository decorator, cache warmers and key conventions.',
+        },
+        'platform-messaging': {
+            description:
+                'Reliable messaging in NestJS — transactional outbox, Redis Pub/Sub fan-out to WebSocket clients, and a Kafka dead-letter queue with exponential backoff.',
+        },
+        'platform-resilience': {
+            description:
+                'Resilience patterns in NestJS — bulkhead, opossum circuit breaker, Redis-backed rate limiting, feature flags and IP blocking.',
+        },
+        'platform-observability': {
+            description:
+                'Observability for NestJS — Terminus health probes, Prometheus metrics, OpenTelemetry tracing, correlation IDs and Graylog GELF logging.',
+        },
+        'platform-storage': {
+            description:
+                'File storage in NestJS with MinIO / S3 — FileUploadService, public vs presigned URLs, and multipart uploads on Fastify.',
+        },
+        'platform-utilities': {
+            description:
+                'Validation and crypto helpers in NestJS — global ValidationPipe rules, CPF/CNPJ validators and Argon2id password hashing.',
+        },
         auth: {
             description:
                 'JWT authentication and authorization in the NestJS Boilerplate — login, refresh tokens, roles, guards, and best practices for securing NestJS APIs.',

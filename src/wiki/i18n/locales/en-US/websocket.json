@@ -1,8 +1,6 @@
 {
   "websocket": {
-    "meta": {
-      "title": "WebSocket - Backend NestJS"
-    },
+    "meta": { "title": "WebSocket - Backend NestJS" },
     "badge": "WebSocket",
     "hero": {
       "titlePrefix": "Realtime with",
@@ -181,6 +179,50 @@
       "messageResponseShape": "// { received: true }",
       "ackShape": "// { received: true, timestamp: '...' }",
       "errorShape": "// { message: 'Validation failed', errors: [...] }"
+    },
+    "domainEvents": {
+      "title": "Domain events from the server",
+      "p1": "Besides request/response messages, the gateway pushes domain events produced by the <a href=\"/platform/messaging#pubsub\">outbox → Redis Pub/Sub</a> pipeline. They arrive on every API instance, so a client connected to any instance receives them. Events with a <code>targetUserId</code> go only to that user's sockets; the rest are broadcast.",
+      "table": {
+        "headers": [
+          "Event",
+          "Payload",
+          "Sent when"
+        ],
+        "rows": [
+          [
+            "<code>user.created</code>",
+            "<code>{ operationId, userId, email }</code>",
+            "A user was projected into PostgreSQL"
+          ],
+          [
+            "<code>user.updated</code>",
+            "<code>{ operationId, userId }</code>",
+            "An update was projected"
+          ],
+          [
+            "<code>user.deleted</code>",
+            "<code>{ operationId, userId }</code>",
+            "A delete was projected"
+          ],
+          [
+            "<code>user.password_reset_requested</code>",
+            "<code>{ operationId, userId }</code>",
+            "A password reset was requested (sent only to that user)"
+          ],
+          [
+            "<code>user.password_changed</code>",
+            "<code>{ operationId, userId }</code>",
+            "The password changed (sent only to that user)"
+          ],
+          [
+            "<code>server:shutdown</code>",
+            "<code>{}</code>",
+            "The instance is shutting down (graceful stop)"
+          ]
+        ]
+      },
+      "publish": "To emit your own events, write an outbox entry with <code>channel: WS_CHANNEL_DOMAIN</code> and a <code>message</code> of <code>{ event, operationId, payload, targetUserId? }</code>. See <a href=\"/platform/cqrs#addFlow\">Add a CQRS flow</a>."
     }
   }
 }

@@ -1,0 +1,99 @@
+{
+  "platformUtilities": {
+    "meta": { "title": "Validação e criptografia - Backend NestJS" },
+    "badge": "Plataforma · Utilitários",
+    "hero": {
+      "titlePrefix": "Validação e",
+      "titleHighlight": "hash de senhas",
+      "subtitle": "Como a validação de requisições está configurada, os validadores de CPF/CNPJ e os helpers Argon2id usados para todas as senhas do sistema."
+    },
+    "validation": {
+      "title": "Validação de requisições",
+      "p1": "Um <code>ValidationPipe</code> global (definido no <code>main.ts</code>) valida todo DTO com <code>class-validator</code>:",
+      "items": [
+        "<code>whitelist: true</code> remove propriedades sem decorator.",
+        "<code>forbidNonWhitelisted: true</code> rejeita a requisição com <code>400</code> quando chegam propriedades desconhecidas, em vez de descartá-las em silêncio.",
+        "<code>transform: true</code> transforma o payload em uma instância da classe do DTO, então conversões com <code>@Type()</code> e valores padrão se aplicam.",
+        "Toda propriedade aceita precisa portanto de pelo menos um decorator de validação; do contrário o cliente recebe <code>property X should not exist</code>."
+      ]
+    },
+    "documents": {
+      "title": "Validadores de CPF e CNPJ",
+      "p1": "<code>@ValidCpf()</code> e <code>@ValidCnpj()</code> são decorators personalizados do <code>class-validator</code> em <code>src/common/decorators</code>. Ambos aceitam entrada formatada ou só com dígitos e as <code>ValidationOptions</code> de sempre (<code>message</code> personalizada, <code>each</code>, <code>groups</code>).",
+      "table": {
+        "headers": [
+          "Verificação",
+          "CPF",
+          "CNPJ"
+        ],
+        "rows": [
+          [
+            "Remove não dígitos antes",
+            "sim",
+            "sim"
+          ],
+          [
+            "Tamanho após limpeza",
+            "11",
+            "14"
+          ],
+          [
+            "Rejeita dígitos repetidos (<code>111.111.111-11</code>)",
+            "sim",
+            "sim"
+          ],
+          [
+            "Confere dígitos verificadores",
+            "ambos",
+            "ambos"
+          ],
+          [
+            "Mensagem padrão",
+            "<em>Invalid CPF format. Please provide a valid Brazilian individual tax ID.</em>",
+            "<em>Invalid CNPJ format. Please provide a valid Brazilian company tax ID.</em>"
+          ]
+        ]
+      },
+      "normalize": {
+        "title": "O validador não altera o valor",
+        "description": "Um CPF formatado passa na validação, mas chega ao seu service ainda formatado. Remova os não dígitos antes de salvar (por exemplo com <code>@Transform(({ value }) =&gt; value?.replace(/\\D/g, ''))</code>) para que buscas e índices únicos funcionem. Coloque <code>@IsString()</code> antes do validador: um número ou <code>null</code> faria ele lançar erro."
+      }
+    },
+    "passwords": {
+      "title": "Hash de senhas (Argon2id)",
+      "p1": "<code>src/common/crypto/password.util.ts</code> é o único lugar onde senhas são geradas e verificadas. Os repositórios de users e os fluxos de autenticação passam todos por ele.",
+      "table": {
+        "headers": [
+          "Variável",
+          "Padrão",
+          "Significado"
+        ],
+        "rows": [
+          [
+            "<code>ARGON2_MEMORY_COST</code>",
+            "<code>19456</code> (19 MiB)",
+            "Memória por hash, em KiB"
+          ],
+          [
+            "<code>ARGON2_TIME_COST</code>",
+            "<code>2</code>",
+            "Iterações"
+          ],
+          [
+            "<code>ARGON2_PARALLELISM</code>",
+            "<code>1</code>",
+            "Threads"
+          ]
+        ]
+      },
+      "tuning": {
+        "title": "Ajuste para o seu hardware, sem ficar abaixo do padrão",
+        "description": "Os padrões seguem o mínimo da OWASP para Argon2id. Cada login custa essa memória e CPU, então aumente só depois de medir e nunca reduza em produção. Valores inválidos ou não positivos voltam ao padrão. Hashes existentes continuam funcionando após uma mudança, porque os parâmetros ficam gravados dentro de cada hash."
+      }
+    },
+    "audit": {
+      "title": "Trilha de auditoria",
+      "p1": "Para registrar quem fez o quê (logins, mudanças de papel, ações administrativas), decore a rota com <code>@Audit({ action, category, … })</code>. Veja <a href=\"/security/audit\">Auditoria</a> para as opções e o endpoint de consulta <code>GET /api/v1/audit</code>, exclusivo para SUPER."
+    }
+  }
+}

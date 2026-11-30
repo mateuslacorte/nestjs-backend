@@ -149,6 +149,7 @@ describe('WikiRenderService', () => {
       expect(service.isInfrastructurePath('/api')).toBe(true);
       expect(service.isInfrastructurePath('/api/v1/users')).toBe(true);
       expect(service.isInfrastructurePath('/health')).toBe(true);
+      expect(service.isInfrastructurePath('/metrics')).toBe(true);
       expect(service.isInfrastructurePath('/graphql')).toBe(true);
       expect(service.isInfrastructurePath('/graphql/playground')).toBe(true);
       expect(service.isInfrastructurePath('/swagger')).toBe(true);

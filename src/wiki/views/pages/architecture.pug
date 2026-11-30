@@ -62,9 +62,9 @@ block content
                 constructor(private configService: ConfigService) {}
                 
                 #{t('architecture.samples.accessConfig')}
-                const mongoUri = this.configService.get<string>('database.mongoUri');
-                const redisHost = this.configService.get<string>('redis.host');
-                const jwtSecret = this.configService.get<string>('jwt.secret');
+                const mongoUri = this.configService.get&lt;string&gt;('database.mongoUri');
+                const redisHost = this.configService.get&lt;string&gt;('redis.host');
+                const jwtSecret = this.configService.get&lt;string&gt;('jwt.secret');
 
   //- Fluxo de Requisição
   section.mb-12
@@ -72,9 +72,8 @@ block content
     .bg-white.rounded-xl.border.border-gray-200.p-8
       -
         const flowSteps = [
-          'clientRequest', 'securityMiddleware', 'jwtAuth', 'rolesAuth',
-          'cacheInterceptor', 'controller', 'serviceLayer', 'repositoryPattern',
-          'logging', 'responseCache'
+          'clientRequest', 'correlation', 'securityMiddleware', 'throttling', 'jwtAuth', 'rolesAuth',
+          'interceptors', 'validation', 'controller', 'serviceLayer', 'repositoryPattern', 'response'
         ]
       each stepKey, index in flowSteps
         .flow-step(class=index < flowSteps.length - 1 ? 'mb-6' : '' data-step=index + 1)
@@ -93,9 +92,10 @@ block content
         div
           h4(class="font-semibold text-gray-900 mb-3")= t('architecture.cache.interceptors.title')
           ul.space-y-2.text-sm.text-gray-700
-            li!= t('architecture.cache.interceptors.typeOrm')
-            li!= t('architecture.cache.interceptors.mongoose')
             li!= t('architecture.cache.interceptors.service')
+            li!= t('architecture.cache.interceptors.swr')
+            li!= t('architecture.cache.interceptors.decorator')
+            li!= t('architecture.cache.interceptors.warmers')
 
         div
           h4(class="font-semibold text-gray-900 mb-3")= t('architecture.cache.redisConfig.title')
@@ -114,7 +114,8 @@ block content
       h4(class="font-semibold text-gray-900 mb-3")= t('architecture.cache.flow.title')
       ol.space-y-3.text-sm.text-gray-700.list-decimal.list-inside
         each step in tm('architecture.cache.flow.steps')
-          li= step
+          li!= step
+      p(class="text-sm text-gray-700 mt-4")!= t('architecture.cache.more')
 
   //- Persistência e CQRS-ready
   section.mb-12
@@ -171,16 +172,13 @@ block content
           span= t('architecture.persistence.singleDbExample.codeHeader.context')
         .code-content
           pre.
-            constructor(
-              private readonly postgresRepo: ResourcePostgresRepository,
-            ) {}
-
-            async create(data: CreateResourceDto) {
-              return this.postgresRepo.create(data);
+            // Reads: QueryBus → SWR cache → PostgreSQL
+            async findById(id: string) {
+              return this.queryBus.execute(new FindUserByIdQuery(id));
             }
 
-            async findAll() {
-              return this.postgresRepo.findAll();
+            async search(query: SearchUsersQueryParams) {
+              return this.queryBus.execute(new SearchUsersQuery(query));
             }
 
       h4(class="font-semibold text-gray-900 mb-3")= t('architecture.persistence.cqrsExample.title')
@@ -192,20 +190,18 @@ block content
           span= t('architecture.persistence.cqrsExample.codeHeader.context')
         .code-content
           pre.
-            constructor(
-              private readonly mongoRepo: ResourceMongoRepository,      #{t('architecture.samples.commands')}
-              private readonly postgresRepo: ResourcePostgresRepository, #{t('architecture.samples.queries')}
-            ) {}
-
-            async create(data: CreateResourceDto) {
-              const resource = await this.mongoRepo.create(data);
-              #{t('architecture.samples.publishKafkaEvent')}
-              return resource;
+            // UsersService — writes return 202 + operationId
+            async create(dto: CreateUserDto, actorId?: string) {
+              const operationId = randomUUID();
+              await this.bulkhead.execute(() =&gt;
+                this.commandBus.execute(new CreateUserCommand(dto, operationId, actorId)),
+              );
+              return { operationId, status: 'pending' };
             }
 
-            async findAll() {
-              return this.postgresRepo.findAll();
-            }
+            // CreateUserHandler      → MongoDB insert, publish UserCreatedEvent
+            // UserCreatedHandler     → PostgreSQL upsert, cache invalidation, outbox → WebSocket
+            // UserRegistrationSaga   → SendWelcomeEmailCommand
 
       .alert.alert-info
         svg(class="w-5 h-5 text-blue-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24")

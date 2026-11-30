@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { HealthCheckError, HealthIndicator, HealthIndicatorResult } from '@nestjs/terminus';
-import { Kafka, KafkaConfig, logLevel, SASLOptions } from 'kafkajs';
+import { Kafka, KafkaConfig, logLevel } from 'kafkajs';
+import { kafkaSecurityOptions } from '@config/kafka-client.util';
 
 @Injectable()
 export class KafkaHealthIndicator extends HealthIndicator {
@@ -25,17 +26,9 @@ export class KafkaHealthIndicator extends HealthIndicator {
         const options: KafkaConfig = {
             clientId: kafkaConfig?.clientId,
             brokers: kafkaConfig?.brokers ?? [],
-            ssl: kafkaConfig?.ssl,
             logLevel: logLevel.NOTHING,
+            ...kafkaSecurityOptions(kafkaConfig),
         };
-
-        if (kafkaConfig?.sasl?.username) {
-            options.sasl = {
-                mechanism: kafkaConfig.sasl.mechanism,
-                username: kafkaConfig.sasl.username,
-                password: kafkaConfig.sasl.password,
-            } as SASLOptions;
-        }
 
         const kafka = new Kafka(options);
         const admin = kafka.admin();

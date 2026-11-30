@@ -1,0 +1,51 @@
+extends ../layouts/main
+include ../mixins/doc
+
+block content
+  - const ns = 'platformUtilities'
+  +docHero(ns, 'M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z')
+  +docToc(ns, ['validation', 'documents', 'passwords', 'audit'])
+
+  +docSection(ns, 'validation')
+    +p(ns + '.validation.p1')
+    +bullets(ns + '.validation.items')
+
+  +docSection(ns, 'documents')
+    +p(ns + '.documents.p1')
+    +code('TypeScript', 'dtos/create-customer.dto.ts').
+      import { IsString } from 'class-validator';
+      import { ValidCpf } from '@common/decorators/valid-cpf.decorator';
+      import { ValidCnpj } from '@common/decorators/valid-cnpj.decorator';
+
+      export class CreateCustomerDto {
+        @IsString()                                 // keep it: the validators call .replace()
+        @ValidCpf()
+        cpf!: string;                               // "529.982.247-25" or "52998224725"
+
+        @IsString()
+        @ValidCnpj({ message: 'Invalid company tax ID' })
+        cnpj!: string;                              // "11.222.333/0001-81"
+      }
+    +table(ns + '.documents.table')
+    +alert('info', ns + '.documents.normalize')
+
+  +docSection(ns, 'passwords')
+    +p(ns + '.passwords.p1')
+    +code('TypeScript', '@common/crypto/password.util').
+      import { hashPassword, verifyPassword, isPasswordHashed } from '@common/crypto/password.util';
+
+      const hash = await hashPassword('Str0ng!Pass');        // "$argon2id$v=19$m=19456,t=2,p=1$…"
+      await verifyPassword('Str0ng!Pass', hash);             // true
+      await verifyPassword('wrong', hash);                   // false
+      await verifyPassword('anything', 'not-a-hash');        // false (never throws)
+
+      // Avoid double hashing when a value may already be hashed
+      const stored = isPasswordHashed(input) ? input : await hashPassword(input);
+
+      // Per-call override (e.g. cheaper params in tests)
+      await hashPassword('x', { memoryCost: 4096, timeCost: 1 });
+    +table(ns + '.passwords.table')
+    +alert('warning', ns + '.passwords.tuning')
+
+  +docSection(ns, 'audit')
+    +p(ns + '.audit.p1')

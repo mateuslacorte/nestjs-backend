@@ -1,0 +1,161 @@
+{
+  "platformCqrs": {
+    "meta": { "title": "CQRS & async writes - Backend NestJS" },
+    "badge": "Platform · CQRS",
+    "hero": {
+      "titlePrefix": "CQRS and",
+      "titleHighlight": "async writes",
+      "subtitle": "Write endpoints return <strong>202 Accepted</strong> with an <code>operationId</code>. MongoDB takes the write, events project it into PostgreSQL, and the client learns the outcome by polling or over WebSocket."
+    },
+    "overview": {
+      "title": "How it works",
+      "p1": "The template uses <code>@nestjs/cqrs</code> with a split data model: <strong>MongoDB is the write model</strong> and <strong>PostgreSQL is the read model</strong>. Controllers never wait for both databases. They dispatch a <em>command</em>, return immediately, and the rest happens through <em>events</em>. The <code>users</code> module is the reference implementation; copy its layout for new aggregates.",
+      "table": {
+        "headers": [
+          "Building block",
+          "Role",
+          "Example in users"
+        ],
+        "rows": [
+          [
+            "Command + <code>@CommandHandler</code>",
+            "Validates intent, writes to MongoDB, publishes an event",
+            "<code>CreateUserCommand</code> → <code>CreateUserHandler</code>"
+          ],
+          [
+            "Event (<code>extends DomainEvent</code>)",
+            "Immutable fact with <code>eventId</code>, <code>occurredAt</code>, <code>operationId</code>, <code>actorId</code>",
+            "<code>UserCreatedEvent</code>"
+          ],
+          [
+            "<code>@EventsHandler</code>",
+            "Projects into PostgreSQL, invalidates cache, writes outbox entry, completes the operation",
+            "<code>UserCreatedHandler</code>"
+          ],
+          [
+            "Query + <code>@QueryHandler</code>",
+            "Reads from PostgreSQL behind the SWR cache",
+            "<code>FindUserByIdQuery</code>, <code>SearchUsersQuery</code>"
+          ],
+          [
+            "<code>@Saga()</code>",
+            "Reacts to events by issuing follow-up commands",
+            "<code>UserRegistrationSaga</code> → welcome email"
+          ],
+          [
+            "<code>OperationStatusService</code>",
+            "Tracks <code>pending → completed | failed</code> in Redis",
+            "<code>GET /api/v1/operations/:id</code>"
+          ]
+        ]
+      },
+      "alert": {
+        "title": "Why Mongo first?",
+        "description": "The write path only touches one store, so it stays fast and simple. PostgreSQL gets the relational, query-friendly copy a moment later. If the projection fails it is retried through the <a href=\"/platform/messaging#dlq\">Kafka DLQ</a> instead of failing the HTTP request."
+      }
+    },
+    "lifecycle": {
+      "title": "Lifecycle of a write",
+      "intro": "What happens when a SUPER user calls <code>POST /api/v1/users</code>:",
+      "steps": [
+        "<code>UsersService.create()</code> generates an <code>operationId</code> (UUID) and executes <code>CreateUserCommand</code> inside the <a href=\"/platform/resilience#bulkhead\">bulkhead</a>.",
+        "<code>CreateUserHandler</code> stores <code>op:status:{operationId}</code> = <code>pending</code> in Redis (1 h TTL), inserts the user in MongoDB and publishes <code>UserCreatedEvent</code>. This part runs inside the request: a duplicate email or username throws <code>409 Conflict</code> straight to the client (and the operation is marked <code>failed</code>).",
+        "The HTTP request returns <code>202</code> with <code>{ operationId, status: \"pending\" }</code>. From here on everything is asynchronous.",
+        "<code>UserCreatedHandler</code> upserts the user into PostgreSQL, deletes <code>swr:*:users:findById:{id}</code> and writes an <a href=\"/platform/messaging#outbox\">outbox</a> row.",
+        "The operation becomes <code>completed</code> with <code>result: { userId }</code> (24 h TTL). If the projection throws, the payload goes to the DLQ and is retried; after the last attempt the operation is marked <code>failed</code>.",
+        "Within ~500 ms the outbox relay publishes to the Redis channel <code>pubsub:events:domain</code>. Every API instance receives it and <code>WebsocketService</code> emits <code>user.created</code> to the sockets of the admin who made the request (or to everyone when no <code>actorId</code> was given).",
+        "<code>UserRegistrationSaga</code> sees the event and dispatches <code>SendWelcomeEmailCommand</code>."
+      ],
+      "consistency": {
+        "title": "Eventual consistency",
+        "description": "Reads come from PostgreSQL, so a <code>GET /users/:id</code> sent right after the 202 can return 404 or old data for a few milliseconds. Wait for <code>completed</code> (poll or WebSocket) before reading what you just wrote."
+      }
+    },
+    "clientContract": {
+      "title": "Client contract",
+      "intro": "Every async write endpoint (<code>POST</code>, <code>PATCH</code>, <code>DELETE</code> on <code>/users</code>) answers the same way. Errors detected during the MongoDB write (validation, <code>409</code> conflicts, <code>404</code> on update/delete) still come back synchronously as normal HTTP errors; only the projection outcome needs a confirmation channel.",
+      "acceptedTitle": "1. The write is accepted",
+      "pollTitle": "2a. Poll the operation",
+      "pollIntro": "Requires a JWT (any role). Poll with backoff (e.g. 250 ms, 500 ms, 1 s…) until <code>status</code> is no longer <code>pending</code>.",
+      "statusTable": {
+        "headers": [
+          "status",
+          "Meaning",
+          "Expires"
+        ],
+        "rows": [
+          [
+            "<code>pending</code>",
+            "Command accepted, projection not finished",
+            "1 h"
+          ],
+          [
+            "<code>completed</code>",
+            "Projection done; <code>result</code> carries ids (e.g. <code>userId</code>)",
+            "24 h"
+          ],
+          [
+            "<code>failed</code>",
+            "Projection failed after all DLQ retries (or the command threw); read <code>error</code>",
+            "24 h"
+          ],
+          [
+            "404",
+            "Unknown id or entry expired",
+            "—"
+          ]
+        ]
+      },
+      "wsTitle": "2b. Or wait for the WebSocket event",
+      "wsIntro": "The payload always includes <code>operationId</code>, so you can match it to the request. The users controller and resolver pass the caller's id (<code>@CurrentUserId()</code>) as <code>actorId</code>, so the event is delivered only to that user's sockets (<code>targetUserId</code>). Without an <code>actorId</code> the event is broadcast to every connected client — always pass one for events that carry personal data.",
+      "wsTip": "Subscribe before sending the request so you never miss a fast event. Keep polling as a fallback for clients without an open socket. Events emitted by the users module: <code>user.created</code>, <code>user.updated</code>, <code>user.deleted</code>."
+    },
+    "reads": {
+      "title": "Reads go through the QueryBus",
+      "p1": "Services call <code>queryBus.execute(new FindUserByIdQuery(id))</code> instead of hitting a repository. Query handlers wrap PostgreSQL in a <a href=\"/platform/cache#swr\">stale-while-revalidate</a> cache:",
+      "items": [
+        "<code>FindUserByIdQuery</code> → SWR cache (fresh 60 s, stale 300 s) → PostgreSQL. Passing <code>includePassword</code> bypasses the cache.",
+        "<code>SearchUsersQuery</code> → cursor pagination (default 50, max 100 per page), optional <code>q</code> and <code>isActive</code>.",
+        "Event handlers invalidate with <code>delPattern('swr:*:users:findById:{id}')</code>, so every namespace (global, per tenant) is cleared at once."
+      ]
+    },
+    "addFlow": {
+      "title": "Add a CQRS flow to your module",
+      "intro": "Six steps, mirroring <code>src/modules/users</code>. The example adds <code>orders</code>.",
+      "step1": "1. Command",
+      "step2": "2. Domain event",
+      "step3": "3. Command handler (write model)",
+      "step4": "4. Event handler (projection + DLQ + outbox)",
+      "step5": "5. Register the handlers",
+      "step6": "6. Service and controller"
+    },
+    "sagas": {
+      "title": "Sagas",
+      "p1": "A saga is an RxJS stream over all events that returns commands. Use it for side effects that should not block the projection, such as emails, notifications or follow-up writes.",
+      "items": [
+        "Register the saga class as a provider in the same module.",
+        "Keep sagas pure: map events to commands. Put the side effect in the command handler so it can fail and retry on its own.",
+        "<code>UserDeletionSaga</code> issues <code>RevokeUserSessionsCommand</code> when a user is deleted."
+      ]
+    },
+    "pitfalls": {
+      "title": "Pitfalls",
+      "swallowed": {
+        "title": "Event handler errors never reach the client",
+        "description": "<code>EventBus.publish</code> is fire-and-forget. An exception inside <code>handle()</code> is not returned to the HTTP caller. Always <code>try/catch</code>, push to the DLQ, and call <code>opStatus.fail()</code> on permanent failure, or the operation stays <code>pending</code> until it expires."
+      },
+      "idempotency": {
+        "title": "Projections must be idempotent",
+        "description": "The DLQ calls your handler again with the same payload. Use <code>upsert</code> instead of <code>insert</code>, and make deletes tolerate missing rows."
+      },
+      "await": {
+        "title": "Need the entity right away?",
+        "description": "Internal flows such as social login call <code>usersService.createAndAwaitUser()</code> / <code>updateAndAwaitUser()</code>, which return the MongoDB document. The event still projects to PostgreSQL asynchronously."
+      },
+      "bulkhead": {
+        "title": "Capacity",
+        "description": "Commands run inside <code>BulkheadService</code>. When the limit (50 concurrent) is reached the endpoint returns <code>503</code> — retry with backoff."
+      }
+    }
+  }
+}

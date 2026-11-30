@@ -143,8 +143,8 @@ describe('UsersResolver', () => {
       const created = createUser();
       usersService.create.mockResolvedValue(created);
 
-      await expect(resolver.createUser(dto)).resolves.toBe(created);
-      expect(usersService.create).toHaveBeenCalledWith(dto);
+      await expect(resolver.createUser(dto, 'admin-1')).resolves.toBe(created);
+      expect(usersService.create).toHaveBeenCalledWith(dto, 'admin-1');
     });
   });
 
@@ -154,8 +154,8 @@ describe('UsersResolver', () => {
       const updated = createUser({ firstName: 'Janet' });
       usersService.update.mockResolvedValue(updated);
 
-      await expect(resolver.updateUser('user-1', dto)).resolves.toBe(updated);
-      expect(usersService.update).toHaveBeenCalledWith('user-1', dto);
+      await expect(resolver.updateUser('user-1', dto, 'admin-1')).resolves.toBe(updated);
+      expect(usersService.update).toHaveBeenCalledWith('user-1', dto, 'admin-1');
     });
   });
 
@@ -164,8 +164,8 @@ describe('UsersResolver', () => {
       const removed = createUser();
       usersService.remove.mockResolvedValue(removed);
 
-      await expect(resolver.removeUser('user-1')).resolves.toBe(removed);
-      expect(usersService.remove).toHaveBeenCalledWith('user-1');
+      await expect(resolver.removeUser('user-1', 'admin-1')).resolves.toBe(removed);
+      expect(usersService.remove).toHaveBeenCalledWith('user-1', 'admin-1');
     });
 
     it('propagates service errors', async () => {

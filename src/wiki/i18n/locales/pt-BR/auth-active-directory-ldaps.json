@@ -1,5 +1,6 @@
 {
   "authActiveDirectoryLdaps": {
+    "meta": { "title": "Active Directory LDAPS - Backend NestJS" },
     "badge": "LDAPS",
     "hero": {
       "titlePrefix": "Active Directory",
@@ -15,10 +16,6 @@
       "description": "Use <code class=\"px-1 py-0.5 bg-gray-100 rounded\">ldaps://dc.example.com:636</code> em <code class=\"px-1 py-0.5 bg-gray-100 rounded\">AD_LDAP_URL</code>. Abra a porta 636 da API até o DC.",
       "codeHeader": { "label": "Ambiente", "context": "Exemplo LDAPS" }
     },
-    "related": {
-      "title": "Guias relacionados",
-      "hub": "Hub Active Directory",
-      "ldap": "Guia LDAP →"
-    }
+    "related": { "title": "Guias relacionados", "hub": "Hub Active Directory", "ldap": "Guia LDAP →" }
   }
 }

@@ -25,7 +25,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 
         if (context.getType() === 'http') {
             const req = context.switchToHttp().getRequest<{ url: string }>();
-            if (ALWAYS_PUBLIC_PATHS.includes(req.url)) {
+            if (ALWAYS_PUBLIC_PATHS.includes((req.url ?? '').split('?')[0])) {
                 return true;
             }
         }

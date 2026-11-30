@@ -423,6 +423,15 @@ describe('UsersService', () => {
         aggregateType: 'User',
         aggregateId: 'user-1',
         eventType: 'user.password_reset_requested',
+        payload: {
+          channel: 'pubsub:events:domain',
+          message: expect.objectContaining({
+            event: 'user.password_reset_requested',
+            targetUserId: 'user-1',
+            operationId: expect.any(String),
+            payload: { userId: 'user-1' },
+          }),
+        },
       }));
     });
 
@@ -458,6 +467,10 @@ describe('UsersService', () => {
         aggregateType: 'User',
         aggregateId: 'user-1',
         eventType: 'user.password_changed',
+        payload: {
+          channel: 'pubsub:events:domain',
+          message: expect.objectContaining({ event: 'user.password_changed', targetUserId: 'user-1' }),
+        },
       }));
     });
   });

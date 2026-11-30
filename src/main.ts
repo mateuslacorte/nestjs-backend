@@ -50,6 +50,8 @@ async function bootstrap() {
             { path: 'architecture', method: RequestMethod.GET },
             { path: 'backend', method: RequestMethod.GET },
             { path: 'backend/*path', method: RequestMethod.GET },
+            { path: 'platform', method: RequestMethod.GET },
+            { path: 'platform/*path', method: RequestMethod.GET },
             { path: 'auth', method: RequestMethod.GET },
             { path: 'auth/active-directory', method: RequestMethod.GET },
             { path: 'auth/active-directory/*path', method: RequestMethod.GET },
@@ -66,6 +68,7 @@ async function bootstrap() {
             { path: '500', method: RequestMethod.GET },
             // Infrastructure
             { path: 'health', method: RequestMethod.GET },
+            { path: 'metrics', method: RequestMethod.GET },
             { path: 'swagger', method: RequestMethod.ALL },
             { path: 'swagger-json', method: RequestMethod.ALL },
             { path: 'swagger/*path', method: RequestMethod.ALL },
@@ -178,7 +181,8 @@ async function bootstrap() {
             urlPath.startsWith(apiPrefixPath) ||
             urlPath === graphqlPath ||
             urlPath.startsWith(`${graphqlPath}/`) ||
-            urlPath === '/health';
+            urlPath === '/health' ||
+            urlPath === '/metrics';
 
         if (isApiPath || urlPath.startsWith('/swagger')) {
             reply.header('Cache-Control', 'no-store');

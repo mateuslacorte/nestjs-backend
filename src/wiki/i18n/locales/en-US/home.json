@@ -19,18 +19,19 @@
           "Template with complete architecture",
           "Ready-made integrations (Redis, Kafka, MinIO, etc.)",
           "Complete JWT authentication system",
-          "Repository pattern; CQRS-ready (Mongo and/or Postgres)"
+          "CQRS with MongoDB writes and PostgreSQL reads, ready to copy"
         ]
       },
       "features": {
         "title": "Features",
         "items": [
-          "Centralized configuration via environment",
-          "Persistence in MongoDB and/or PostgreSQL",
-          "Distributed cache with Redis",
-          "Structured logging with Graylog (GELF)",
-          "GraphQL and REST API",
-          "Complete Docker stack + /health endpoint"
+          "Centralized configuration via environment (<a href=\"/backend/environment\" class=\"text-indigo-600 hover:underline\">reference</a>)",
+          "Async writes: 202 + operationId, confirmed by polling or WebSocket",
+          "Redis cache with stale-while-revalidate and warmers",
+          "Transactional outbox, Redis Pub/Sub and Kafka DLQ",
+          "Circuit breaker, bulkhead, rate limiting and feature flags",
+          "Graylog logs, Prometheus metrics and OpenTelemetry traces",
+          "GraphQL and REST API, Docker stack + health probes"
         ]
       },
       "repository": {
@@ -47,18 +48,18 @@
       "techStack": {
         "title": "Technology Stack",
         "items": [
-          "NestJS (Framework)",
-          "MongoDB (optional / CQRS-ready)",
-          "PostgreSQL (current default)",
-          "MinIO (S3 Storage)",
-          "Graylog (GELF Logging)"
+          "NestJS on Fastify (Framework)",
+          "MongoDB (write model)",
+          "PostgreSQL (read model)",
+          "Redis (cache, Pub/Sub) · Kafka (DLQ)",
+          "MinIO (S3 Storage) · Graylog (GELF)"
         ]
       },
       "patterns": {
         "title": "Patterns Used",
         "cqrsReady": {
-          "name": "CQRS-ready",
-          "description": "Mongo and Postgres repositories ready; service uses one database by default"
+          "name": "CQRS",
+          "description": "Commands write to MongoDB, events project into PostgreSQL, queries read PostgreSQL through a cache — <a href=\"/platform/cqrs\" class=\"text-indigo-600 hover:underline\">guide</a>"
         },
         "repositoryPattern": {
           "name": "Repository Pattern",
@@ -95,7 +96,7 @@
         "docs": "Swagger UI",
         "wiki": "This documentation",
         "api": "REST API base path",
-        "health": "Health check (Postgres, Mongo, Redis, Kafka, memory)",
+        "health": "Health check (Redis, PostgreSQL, MongoDB + pool settings)",
         "graphql": "GraphQL"
       }
     },

@@ -1,0 +1,86 @@
+mixin docHero(ns, icon)
+  .mb-10
+    .inline-flex.items-center.gap-2.px-3.py-1.bg-indigo-50.rounded-full.text-indigo-700.text-sm.font-medium.mb-4
+      svg(class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true")
+        path(stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d=icon)
+      span= t(ns + '.badge')
+    h1(class="text-4xl font-bold text-gray-900 mb-4")
+      = t(ns + '.hero.titlePrefix') + ' '
+      span.gradient-text= t(ns + '.hero.titleHighlight')
+    p(class="text-xl text-gray-600 max-w-3xl")!= t(ns + '.hero.subtitle')
+
+mixin docToc(ns, ids)
+  nav.mb-10.bg-white.rounded-xl.border.border-gray-200.p-6(aria-label=t('docs.onThisPage'))
+    p(class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3")= t('docs.onThisPage')
+    ul(class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2")
+      each id in ids
+        li
+          a.toc-link(href='#' + id)= t(ns + '.' + id + '.title')
+
+mixin docSection(ns, id)
+  section.mb-12.scroll-mt-8(id=id)
+    h2(class="text-2xl font-bold text-gray-900 mb-6")= t(ns + '.' + id + '.title')
+    .doc.bg-white.rounded-xl.border.border-gray-200.p-8
+      block
+
+mixin p(key)
+  p(class="text-gray-700 mb-4 leading-relaxed")!= t(key)
+
+mixin h3(key)
+  h3(class="font-semibold text-gray-900 mt-8 mb-3 first:mt-0")= t(key)
+
+mixin bullets(key)
+  ul(class="space-y-2 text-gray-700 mb-4 list-disc pl-5")
+    each item in tm(key)
+      li!= item
+
+mixin steps(key)
+  ol(class="space-y-3 text-gray-700 mb-4 list-decimal pl-5")
+    each item in tm(key)
+      li!= item
+
+mixin table(key)
+  - const tbl = tm(key)
+  .overflow-x-auto.mb-4
+    table(class="w-full text-sm text-left border border-gray-200")
+      thead(class="bg-gray-50 text-gray-600")
+        tr
+          each h in tbl.headers
+            th(class="px-4 py-2 font-semibold border-b border-gray-200 whitespace-nowrap")= h
+      tbody
+        each row in tbl.rows
+          tr(class="border-b border-gray-100 align-top")
+            each cell in row
+              td(class="px-4 py-2 text-gray-700")!= cell
+
+mixin code(label, context)
+  .code-block.mb-4
+    .code-header
+      span= label
+      span= context
+    .code-content
+      pre
+        block
+
+mixin alert(kind, key)
+  -
+    const palette = {
+      info: ['text-blue-500', 'text-blue-900', 'text-blue-800', 'M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z'],
+      warning: ['text-amber-500', 'text-amber-900', 'text-amber-800', 'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z'],
+      success: ['text-green-500', 'text-green-900', 'text-green-800', 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z'],
+      error: ['text-red-500', 'text-red-900', 'text-red-800', 'M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z']
+    }
+    const c = palette[kind]
+  .alert.mb-4(class='alert-' + kind)
+    svg(class=`w-5 h-5 flex-shrink-0 ${c[0]}` fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true")
+      path(stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d=c[3])
+    div
+      p.font-medium(class=c[1])= t(key + '.title')
+      p.text-sm(class=c[2])!= t(key + '.description')
+
+mixin cards(key)
+  div(class="grid grid-cols-1 md:grid-cols-2 gap-4")
+    each card in tm(key)
+      a(href=card.href class="endpoint-card block p-5 bg-white")
+        h3(class="font-semibold text-gray-900 mb-1")= card.title
+        p(class="text-sm text-gray-600")!= card.description

@@ -135,8 +135,8 @@ describe('UsersController', () => {
       const result = { operationId: 'op-1', status: 'pending' };
       usersService.create.mockResolvedValue(result);
 
-      await expect(controller.create(dto)).resolves.toEqual(result);
-      expect(usersService.create).toHaveBeenCalledWith(dto);
+      await expect(controller.create(dto, 'admin-1')).resolves.toEqual(result);
+      expect(usersService.create).toHaveBeenCalledWith(dto, 'admin-1');
     });
 
     it('propagates service errors', async () => {
@@ -208,8 +208,8 @@ describe('UsersController', () => {
       const result = { operationId: 'op-2', status: 'pending' };
       usersService.update.mockResolvedValue(result);
 
-      await expect(controller.update('user-1', dto)).resolves.toEqual(result);
-      expect(usersService.update).toHaveBeenCalledWith('user-1', dto);
+      await expect(controller.update('user-1', dto, 'admin-1')).resolves.toEqual(result);
+      expect(usersService.update).toHaveBeenCalledWith('user-1', dto, 'admin-1');
     });
   });
 
@@ -218,8 +218,8 @@ describe('UsersController', () => {
       const result = { operationId: 'op-3', status: 'pending' };
       usersService.remove.mockResolvedValue(result);
 
-      await expect(controller.remove('user-1')).resolves.toEqual(result);
-      expect(usersService.remove).toHaveBeenCalledWith('user-1');
+      await expect(controller.remove('user-1', 'admin-1')).resolves.toEqual(result);
+      expect(usersService.remove).toHaveBeenCalledWith('user-1', 'admin-1');
     });
   });
 });

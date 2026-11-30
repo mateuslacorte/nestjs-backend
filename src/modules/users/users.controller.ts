@@ -27,6 +27,7 @@ import { UpdateUserDto } from './dtos/update-user.dto';
 import { JwtAuthGuard } from '@modules/auth/guards/jwtauth.guard';
 import { RolesGuard } from '@modules/auth/guards/roles.guard';
 import { Roles } from '@modules/auth/decorators/roles.decorator';
+import { CurrentUserId } from '@modules/auth/decorators/current-user-id.decorator';
 import { Role } from '@modules/auth/enums/role.enum';
 import { sanitizeUserForResponse } from './utils/sanitize-user-response.util';
 import { Audit } from '@common/audit/decorators/audit.decorator';
@@ -81,8 +82,8 @@ export class UsersController {
     @ApiResponse({ status: 401, description: 'Unauthorized - JWT token is missing or invalid.' })
     @ApiResponse({ status: 403, description: 'Forbidden - Insufficient permissions, requires super role.' })
     @ApiResponse({ status: 409, description: 'Conflict - email or username already exists.' })
-    create(@Body() createUserDto: CreateUserDto) {
-        return this.usersService.create(createUserDto);
+    create(@Body() createUserDto: CreateUserDto, @CurrentUserId() actorId?: string) {
+        return this.usersService.create(createUserDto, actorId);
     }
 
     /**
@@ -206,8 +207,12 @@ export class UsersController {
     @ApiResponse({ status: 403, description: 'Forbidden - Insufficient permissions, requires super role.' })
     @ApiResponse({ status: 404, description: 'User not found.' })
     @ApiResponse({ status: 409, description: 'Conflict - email or username already in use.' })
-    update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
-        return this.usersService.update(id, updateUserDto);
+    update(
+        @Param('id') id: string,
+        @Body() updateUserDto: UpdateUserDto,
+        @CurrentUserId() actorId?: string,
+    ) {
+        return this.usersService.update(id, updateUserDto, actorId);
     }
 
     /**
@@ -239,7 +244,7 @@ export class UsersController {
     @ApiResponse({ status: 401, description: 'Unauthorized - JWT token is missing or invalid.' })
     @ApiResponse({ status: 403, description: 'Forbidden - Insufficient permissions, requires super role.' })
     @ApiResponse({ status: 404, description: 'User not found.' })
-    remove(@Param('id') id: string) {
-        return this.usersService.remove(id);
+    remove(@Param('id') id: string, @CurrentUserId() actorId?: string) {
+        return this.usersService.remove(id, actorId);
     }
 }

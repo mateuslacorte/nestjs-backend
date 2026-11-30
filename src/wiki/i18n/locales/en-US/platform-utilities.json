@@ -1,0 +1,99 @@
+{
+  "platformUtilities": {
+    "meta": { "title": "Validation & crypto - Backend NestJS" },
+    "badge": "Platform · Utilities",
+    "hero": {
+      "titlePrefix": "Validation and",
+      "titleHighlight": "password hashing",
+      "subtitle": "How request validation is configured, the Brazilian CPF/CNPJ validators, and the Argon2id helpers used for every password in the system."
+    },
+    "validation": {
+      "title": "Request validation",
+      "p1": "A global <code>ValidationPipe</code> (set in <code>main.ts</code>) validates every DTO with <code>class-validator</code>:",
+      "items": [
+        "<code>whitelist: true</code> strips properties without a decorator.",
+        "<code>forbidNonWhitelisted: true</code> rejects the request with <code>400</code> when unknown properties are sent, instead of silently dropping them.",
+        "<code>transform: true</code> turns the payload into an instance of the DTO class, so <code>@Type()</code> conversions and default values apply.",
+        "Every property you accept therefore needs at least one validation decorator, or clients get <code>property X should not exist</code>."
+      ]
+    },
+    "documents": {
+      "title": "CPF and CNPJ validators",
+      "p1": "<code>@ValidCpf()</code> and <code>@ValidCnpj()</code> are custom <code>class-validator</code> decorators in <code>src/common/decorators</code>. Both accept formatted or digits-only input and accept the usual <code>ValidationOptions</code> (custom <code>message</code>, <code>each</code>, <code>groups</code>).",
+      "table": {
+        "headers": [
+          "Check",
+          "CPF",
+          "CNPJ"
+        ],
+        "rows": [
+          [
+            "Non-digits removed first",
+            "yes",
+            "yes"
+          ],
+          [
+            "Length after cleanup",
+            "11",
+            "14"
+          ],
+          [
+            "Repeated digits rejected (<code>111.111.111-11</code>)",
+            "yes",
+            "yes"
+          ],
+          [
+            "Check digits verified",
+            "both",
+            "both"
+          ],
+          [
+            "Default message",
+            "<em>Invalid CPF format. Please provide a valid Brazilian individual tax ID.</em>",
+            "<em>Invalid CNPJ format. Please provide a valid Brazilian company tax ID.</em>"
+          ]
+        ]
+      },
+      "normalize": {
+        "title": "The validator does not change the value",
+        "description": "A formatted CPF passes validation but reaches your service still formatted. Strip non-digits before saving (for example with <code>@Transform(({ value }) =&gt; value?.replace(/\\D/g, ''))</code>) so lookups and unique indexes work. Put <code>@IsString()</code> before the validator: a number or <code>null</code> would make it throw."
+      }
+    },
+    "passwords": {
+      "title": "Password hashing (Argon2id)",
+      "p1": "<code>src/common/crypto/password.util.ts</code> is the single place where passwords are hashed and verified. The users repositories and the auth flows all go through it.",
+      "table": {
+        "headers": [
+          "Variable",
+          "Default",
+          "Meaning"
+        ],
+        "rows": [
+          [
+            "<code>ARGON2_MEMORY_COST</code>",
+            "<code>19456</code> (19 MiB)",
+            "Memory per hash, in KiB"
+          ],
+          [
+            "<code>ARGON2_TIME_COST</code>",
+            "<code>2</code>",
+            "Iterations"
+          ],
+          [
+            "<code>ARGON2_PARALLELISM</code>",
+            "<code>1</code>",
+            "Threads"
+          ]
+        ]
+      },
+      "tuning": {
+        "title": "Tune for your hardware, not below the defaults",
+        "description": "The defaults match the OWASP minimum for Argon2id. Each login costs about that much memory and CPU, so raise them only after measuring, and never lower them in production. Invalid or non-positive values fall back to the defaults. Existing hashes keep working after a change because the parameters are stored inside each hash."
+      }
+    },
+    "audit": {
+      "title": "Audit trail",
+      "p1": "To record who did what (logins, role changes, admin actions), decorate the route with <code>@Audit({ action, category, … })</code>. See <a href=\"/security/audit\">Audit logging</a> for the options and the SUPER-only <code>GET /api/v1/audit</code> query endpoint."
+    }
+  }
+}

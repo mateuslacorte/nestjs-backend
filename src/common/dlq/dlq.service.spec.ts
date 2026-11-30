@@ -73,6 +73,39 @@ function makeMsg(
 
 // ─── lifecycle ────────────────────────────────────────────────────────────────
 
+describe('DlqService — Kafka client options', () => {
+  it('passes TLS and SASL settings from the kafka config', async () => {
+    const consumer = makeConsumer();
+    const producer = makeProducer();
+    const admin = makeAdmin();
+    (Kafka as jest.MockedClass<typeof Kafka>).mockImplementation(
+      () => makeKafka(consumer, producer, admin) as unknown as InstanceType<typeof Kafka>,
+    );
+    const secureConfig = {
+      get: jest.fn((key: string) => {
+        if (key === 'kafka.brokers') return ['broker:9093'];
+        if (key === 'kafka.clientId') return 'svc';
+        if (key === 'kafka') {
+          return { ssl: true, sasl: { mechanism: 'scram-sha-512', username: 'u', password: 'p' } };
+        }
+        return undefined;
+      }),
+    } as unknown as ConfigService;
+    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    const service = new DlqService(secureConfig);
+    await service.onModuleInit();
+
+    expect(Kafka).toHaveBeenCalledWith(expect.objectContaining({
+      clientId: 'svc-dlq',
+      brokers: ['broker:9093'],
+      ssl: true,
+      sasl: { mechanism: 'scram-sha-512', username: 'u', password: 'p' },
+    }));
+    await service.onModuleDestroy();
+  });
+});
+
 describe('DlqService — onApplicationShutdown', () => {
   let service: DlqService;
   let consumer: ReturnType<typeof makeConsumer>;

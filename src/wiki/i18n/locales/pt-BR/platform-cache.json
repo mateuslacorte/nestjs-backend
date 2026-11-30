@@ -1,0 +1,225 @@
+{
+  "platformCache": {
+    "meta": { "title": "Cache - Backend NestJS" },
+    "badge": "Plataforma · Cache",
+    "hero": {
+      "titlePrefix": "Cache com",
+      "titleHighlight": "Redis",
+      "subtitle": "Três formas de cachear, do nível mais baixo ao mais alto: as primitivas do <code>CacheService</code>, stale-while-revalidate com <code>getOrCompute</code> e o decorator <code>@EnableCache</code> para repositórios. Além de warmers que pré-carregam chaves quentes no boot."
+    },
+    "overview": {
+      "title": "Escolha a ferramenta certa",
+      "p1": "Tudo fica em <code>src/common/cache</code>. O <code>CacheModule</code> é <strong>global</strong>: injete <code>CacheService</code> (ou o cliente ioredis cru com <code>@Inject('REDIS_CLIENT')</code>) em qualquer lugar sem importar o módulo.",
+      "table": {
+        "headers": [
+          "Ferramenta",
+          "Use quando",
+          "Usado por"
+        ],
+        "rows": [
+          [
+            "<code>CacheService.get/set/del</code>",
+            "Você precisa de controle total da chave e do TTL",
+            "Services próprios"
+          ],
+          [
+            "<code>CacheService.getOrCompute</code> (SWR)",
+            "A leitura é quente e um dado levemente desatualizado é aceitável; você quer evitar thundering herd na expiração",
+            "<code>FindUserByIdHandler</code>, <code>UsersCacheWarmer</code>"
+          ],
+          [
+            "<code>@EnableCache()</code>",
+            "Você quer cachear os métodos de leitura de um repositório e invalidar automaticamente nos de escrita",
+            "<code>UserPostgresRepository</code>, <code>UserMongoRepository</code>"
+          ],
+          [
+            "<code>CacheWarmupModule.forRoot([...])</code>",
+            "As chaves já devem estar quentes quando chegar a primeira requisição",
+            "<code>UsersModule</code>"
+          ]
+        ]
+      }
+    },
+    "config": {
+      "title": "Configuração",
+      "p1": "Os dados de conexão vêm de <code>src/config/redis.config.ts</code>:",
+      "p2": "A mesma instância Redis também guarda status de operações (<code>op:status:*</code>), feature flags, contadores de rate limit e o tráfego de Pub/Sub. O cliente reconecta com backoff linear limitado a 2 s."
+    },
+    "service": {
+      "title": "API do CacheService",
+      "p1": "Valores são gravados como JSON. Todos os métodos capturam erros do Redis e registram em log, então uma queda do Redis vira cache miss em vez de derrubar requisições.",
+      "table": {
+        "headers": [
+          "Método",
+          "Comportamento"
+        ],
+        "rows": [
+          [
+            "<code>get&lt;T&gt;(key)</code>",
+            "Retorna o valor desserializado ou <code>null</code> em miss/erro. Desembrulha entradas SWR de forma transparente."
+          ],
+          [
+            "<code>set(key, value, ttl?)</code>",
+            "<code>SETEX</code> com <code>ttl</code> segundos ou <code>REDIS_TTL</code>. Ignorado (com aviso) quando o JSON passa de 1 MB."
+          ],
+          [
+            "<code>del(key)</code>",
+            "Remove uma chave."
+          ],
+          [
+            "<code>delPattern(pattern)</code>",
+            "Remove todas as chaves que casam com um glob (<code>*</code>, <code>?</code>) usando <code>SCAN</code> em lotes de 100."
+          ],
+          [
+            "<code>getOrCompute(key, fetcher, opts?)</code>",
+            "Leitura stale-while-revalidate (veja abaixo). <code>opts</code>: <code>freshTtl</code>, <code>staleTtl</code>, <code>namespace</code>."
+          ],
+          [
+            "<code>generateKey(prefix, ...params)</code>",
+            "Monta <code>prefix:p1:p2</code>; objetos viram JSON."
+          ],
+          [
+            "<code>ping()</code>",
+            "<code>true</code> quando o Redis responde <code>PONG</code> (usado pelo health check)."
+          ]
+        ]
+      }
+    },
+    "swr": {
+      "title": "Stale-while-revalidate (getOrCompute)",
+      "p1": "<code>getOrCompute</code> grava o valor com dois prazos. Quem chama quase nunca espera o banco: depois da janela fresca recebe a cópia em cache na hora, enquanto um refresh em background a substitui.",
+      "timeline": {
+        "headers": [
+          "Idade da entrada",
+          "O que quem chama recebe",
+          "Chamada ao banco"
+        ],
+        "rows": [
+          [
+            "0 → <code>freshTtl</code>",
+            "Valor em cache",
+            "Nenhuma"
+          ],
+          [
+            "<code>freshTtl</code> → <code>staleTtl</code>",
+            "Valor em cache (stale), na hora",
+            "Um refresh em background"
+          ],
+          [
+            "&gt; <code>staleTtl</code> ou ausente",
+            "Valor novo após a busca",
+            "Busca síncrona, depois grava"
+          ]
+        ]
+      },
+      "items": [
+        "Chave gravada: <code>swr:{namespace}:{key}</code>. Sem namespace, usa a chave crua. Use namespaces para separar tenants (<code>tenant:{id}</code>) ou variantes.",
+        "Falhas no refresh em background são registradas e o valor stale permanece até <code>staleTtl</code>.",
+        "Sempre invalide com a forma curinga <code>swr:*:{key}</code> para limpar todos os namespaces.",
+        "<code>get(key)</code> em uma chave SWR retorna só o dado, sem o envelope."
+      ]
+    },
+    "decorators": {
+      "title": "@EnableCache em repositórios",
+      "p1": "<code>@EnableCache()</code> envolve um método. Ele precisa de uma propriedade chamada <code>cacheService</code> na instância. Se ela não existir (por exemplo em testes unitários), o método roda sem cache. O que o wrapper faz depende do nome do método:",
+      "table": {
+        "headers": [
+          "Nome do método",
+          "Comportamento"
+        ],
+        "rows": [
+          [
+            "Leitura (qualquer outro, ex.: <code>findById</code>, <code>search</code>)",
+            "Chave <code>{db}:{module}:{entity}:{method}:{params}</code>; parâmetros com mais de 100 caracteres viram hash (MD5, 16 caracteres). Resultados não nulos ficam gravados por <code>REDIS_TTL</code> segundos."
+          ],
+          [
+            "Começa com <code>create</code>, <code>update</code>, <code>save</code>, <code>delete</code>, <code>remove</code>, <code>upsert</code>, <code>softDelete</code>, <code>markAs</code>, <code>deleteBy</code>…",
+            "Executa o método e depois apaga <code>{db}:{module}:*</code> e, se o primeiro argumento for (ou tiver) um <code>id</code>, <code>{db}:{module}:*:findById:{id}*</code>."
+          ],
+          [
+            "<code>{db}</code>",
+            "<code>mongoose</code> quando o nome da classe contém <code>Mongo</code>, senão <code>typeorm</code>."
+          ],
+          [
+            "<code>{module}</code> / <code>{entity}</code>",
+            "Derivados do nome da classe: <code>UserPostgresRepository</code> → módulo <code>users</code>, entidade <code>user</code>."
+          ]
+        ]
+      },
+      "companions": {
+        "title": "Combine @EnableCache com os decorators complementares",
+        "description": "<code>@CacheTTL(segundos)</code> substitui o <code>REDIS_TTL</code> naquele método, <code>@NoCache()</code> desliga o cache nele, <code>@CacheKey('nome')</code> troca a chave gerada por <code>{db}:{module}:nome:{params}</code> e <code>@CacheInvalidate('padrão', …)</code> executa o método e depois apaga os padrões informados no lugar da invalidação padrão de escrita. Funcionam acima ou abaixo de <code>@EnableCache()</code>."
+      },
+      "naming": {
+        "title": "Confira o nome de módulo gerado",
+        "description": "A parte do módulo vem de um mapa de nomes embutido. Nomes de classe que contêm uma palavra conhecida (<code>user</code>, <code>event</code>, <code>service</code>, <code>unit</code>…) caem nesse módulo. Rode <code>redis-cli --scan --pattern 'typeorm:*'</code> uma vez para confirmar onde suas chaves ficam."
+      }
+    },
+    "warmers": {
+      "title": "Cache warmers",
+      "p1": "Um warmer é qualquer provider que implementa <code>CacheWarmer</code> (<code>warm(): Promise&lt;void&gt;</code>). Registre com <code>CacheWarmupModule.forRoot([...])</code> nos <code>imports</code> do seu módulo.",
+      "items": [
+        "Todos os warmers rodam em paralelo no <code>onApplicationBootstrap</code> (<code>Promise.allSettled</code>). Um warmer com falha é registrado em log e nunca trava o boot.",
+        "<code>forRoot()</code> cria um escopo de módulo separado, então o warmer não consegue injetar pelo construtor providers do seu módulo de feature. Resolva-os sob demanda com <code>ModuleRef.get(Service, { strict: false })</code>, como faz o <code>UsersCacheWarmer</code>. Providers globais, como <code>CacheService</code>, podem ser injetados normalmente.",
+        "Mantenha warmers pequenos: eles rodam em todo boot de toda instância."
+      ]
+    },
+    "keys": {
+      "title": "Convenções de chave",
+      "p1": "Chaves usadas pela plataforma, úteis para depurar ou escrever padrões de invalidação:",
+      "table": {
+        "headers": [
+          "Padrão",
+          "Dono",
+          "TTL"
+        ],
+        "rows": [
+          [
+            "<code>swr:{ns}:users:findById:{id}</code>",
+            "Leituras SWR (<code>FindUserByIdHandler</code>)",
+            "<code>staleTtl</code> (300 s)"
+          ],
+          [
+            "<code>typeorm:{module}:{entity}:{method}:{params}</code>",
+            "<code>@EnableCache</code> em repositórios Postgres",
+            "<code>REDIS_TTL</code>"
+          ],
+          [
+            "<code>mongoose:{module}:{entity}:{method}:{params}</code>",
+            "<code>@EnableCache</code> em repositórios Mongo",
+            "<code>REDIS_TTL</code>"
+          ],
+          [
+            "<code>op:status:{operationId}</code>",
+            "<a href=\"/platform/cqrs#clientContract\">Status de operação</a>",
+            "1 h pendente / 24 h final"
+          ],
+          [
+            "<code>feature_flag:{flag}[:user:{id}|:tenant:{id}]</code>",
+            "<a href=\"/platform/resilience#featureFlags\">Feature flags</a>",
+            "Sem TTL"
+          ]
+        ]
+      }
+    },
+    "pitfalls": {
+      "title": "Armadilhas",
+      "size": {
+        "title": "Limite de 1 MB",
+        "description": "<code>set()</code> ignora silenciosamente valores cujo JSON passa de 1 MB (registra um aviso). Cacheie ids ou páginas, não tabelas inteiras."
+      },
+      "errors": {
+        "title": "Erros do Redis são engolidos",
+        "description": "<code>get</code> retorna <code>null</code> e <code>set</code>/<code>del</code> só registram a falha. Isso mantém a API de pé durante uma instabilidade do Redis, mas entradas antigas podem sobreviver a uma invalidação que falhou até o TTL expirar."
+      },
+      "json": {
+        "title": "Valores passam por JSON",
+        "description": "Objetos <code>Date</code> voltam como strings ISO e instâncias de classe como objetos simples. Reidrate se depender de métodos ou de <code>instanceof</code>."
+      },
+      "scan": {
+        "title": "Padrões custam um SCAN",
+        "description": "<code>delPattern</code> percorre o keyspace. Prefira padrões específicos (<code>swr:*:users:findById:{id}</code>) a padrões amplos (<code>*users*</code>) em caminhos quentes."
+      }
+    }
+  }
+}
