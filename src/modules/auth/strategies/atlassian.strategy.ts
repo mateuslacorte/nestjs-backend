@@ -7,6 +7,8 @@ import axios from 'axios';
 export interface AtlassianProfilePayload {
     atlassianId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -14,6 +16,7 @@ export interface AtlassianProfilePayload {
 interface AtlassianMeResponse {
     account_id?: string;
     email?: string;
+    email_verified?: boolean;
     name?: string;
     picture?: string;
     nickname?: string;
@@ -74,6 +77,7 @@ export class AtlassianStrategy extends PassportStrategy(Strategy, 'atlassian') {
         return {
             atlassianId: data.account_id,
             email: data.email,
+            emailVerified: data.email_verified === true,
             firstName,
             lastName,
         };

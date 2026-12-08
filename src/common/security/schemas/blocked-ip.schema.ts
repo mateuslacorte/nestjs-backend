@@ -16,7 +16,7 @@ export class BlockedIp extends Document {
     blocked!: boolean;
 
     @Prop({ type: Date })
-    blockedAt?: Date;
+    blockedAt?: Date | null;
 
     @Prop({ type: Date, required: true })
     lastAttemptAt!: Date;

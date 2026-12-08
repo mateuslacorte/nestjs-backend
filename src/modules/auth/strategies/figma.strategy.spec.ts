@@ -68,6 +68,7 @@ describe('FigmaStrategy', () => {
         email: 'jane@example.com',
         firstName: 'Jane',
         lastName: 'Doe',
+        emailVerified: false,
       } satisfies FigmaProfilePayload);
     });
 

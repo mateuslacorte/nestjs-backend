@@ -3,12 +3,13 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { GraphQLModule } from '@nestjs/graphql';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
 import Redis from 'ioredis';
 import {
     ApolloFastifyDriver,
     ApolloFastifyDriverConfig,
+    queryLimitsRule,
 } from '@common/graphql';
 import { UsersModule } from '@modules/users/users.module';
 import { AuthModule } from '@modules/auth/auth.module';
@@ -54,10 +55,13 @@ import metamaskAuthConfig from './config/metamask-auth.config';
 import adLdapConfig from './config/ad-ldap.config';
 import corsConfig from './config/cors.config';
 import throttlerConfig from './config/throttler.config';
+import securityConfig from './config/security.config';
+import { TokenRevocationModule } from '@common/auth/token-revocation.module';
 import { WikiModule } from "./wiki/wiki.module";
 import { ScheduleModule } from "@nestjs/schedule";
 import { SecurityModule} from "@common/security/security.module";
 import { BlockedIpGuard } from '@common/security/guards/blocked-ip.guard';
+import { AppThrottlerGuard } from '@common/security/guards/app-throttler.guard';
 import { AuditModule } from '@common/audit/audit.module';
 import { CacheModule } from '@common/cache/cache.module';
 import { HealthModule } from '@modules/health/health.module';
@@ -110,6 +114,7 @@ import { CorrelationMiddleware } from '@common/correlation/correlation.middlewar
                 adLdapConfig,
                 corsConfig,
                 throttlerConfig,
+                securityConfig,
             ],
         }),
 
@@ -135,6 +140,9 @@ import { CorrelationMiddleware } from '@common/correlation/correlation.middlewar
 
         // Cache module for Redis caching
         CacheModule,
+
+        // Session revocation state (fails closed when Redis is unavailable)
+        TokenRevocationModule,
 
         // Pub/Sub, DLQ, Operations status, Circuit breaker (global — available project-wide)
         PubSubModule,
@@ -183,6 +191,13 @@ import { CorrelationMiddleware } from '@common/correlation/correlation.middlewar
                     introspection: configService.get('graphql.introspection'),
                     sortSchema: configService.get('graphql.sortSchema'),
                     path: configService.get('graphql.path'),
+                    // Reject queries that are too deep or select too many fields.
+                    validationRules: [
+                        queryLimitsRule({
+                            maxDepth: configService.get<number>('graphql.maxDepth') ?? 8,
+                            maxComplexity: configService.get<number>('graphql.maxComplexity') ?? 1000,
+                        }),
+                    ],
                     // Fastify Apollo passes (request, reply); normalize to { req }.
                     context: (request: unknown) => ({ req: request }),
                 };
@@ -212,7 +227,7 @@ import { CorrelationMiddleware } from '@common/correlation/correlation.middlewar
         },
         {
             provide: APP_GUARD,
-            useClass: ThrottlerGuard,
+            useClass: AppThrottlerGuard,
         },
         // Example providers for JWT guard to apply on all routes
         {

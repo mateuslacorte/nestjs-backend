@@ -13,7 +13,7 @@ const mockRandomBytes = randomBytes as jest.MockedFunction<typeof randomBytes>;
 
 describe('OauthExchangeService', () => {
   let service: OauthExchangeService;
-  let cacheService: jest.Mocked<Pick<CacheService, 'get' | 'set' | 'del'>>;
+  let cacheService: jest.Mocked<Pick<CacheService, 'get' | 'getAndDelete' | 'set' | 'del'>>;
   let configService: jest.Mocked<Pick<ConfigService, 'get'>>;
 
   const fixedBuffer = Buffer.alloc(32, 0xab);
@@ -23,6 +23,7 @@ describe('OauthExchangeService', () => {
   beforeEach(() => {
     cacheService = {
       get: jest.fn(),
+      getAndDelete: jest.fn(),
       set: jest.fn().mockResolvedValue(undefined),
       del: jest.fn().mockResolvedValue(undefined),
     };
@@ -572,58 +573,52 @@ describe('OauthExchangeService', () => {
   });
 
   describe('consumeExchangeCode', () => {
-    it('returns userId and deletes the key on success', async () => {
-      cacheService.get.mockResolvedValue({ userId });
+    it('returns userId and consumes the key atomically on success', async () => {
+      cacheService.getAndDelete.mockResolvedValue({ userId });
 
       const result = await service.consumeExchangeCode('abc-code');
 
       expect(result).toBe(userId);
-      expect(cacheService.get).toHaveBeenCalledWith(
-        'auth:oauth:exchange:abc-code',
-      );
-      expect(cacheService.del).toHaveBeenCalledWith(
+      expect(cacheService.getAndDelete).toHaveBeenCalledWith(
         'auth:oauth:exchange:abc-code',
       );
     });
 
     it('strips trailing hash fragment from the exchange code', async () => {
-      cacheService.get.mockResolvedValue({ userId });
+      cacheService.getAndDelete.mockResolvedValue({ userId });
 
       const result = await service.consumeExchangeCode('abc-code#');
 
       expect(result).toBe(userId);
-      expect(cacheService.get).toHaveBeenCalledWith(
-        'auth:oauth:exchange:abc-code',
-      );
-      expect(cacheService.del).toHaveBeenCalledWith(
+      expect(cacheService.getAndDelete).toHaveBeenCalledWith(
         'auth:oauth:exchange:abc-code',
       );
     });
 
     it('strips encoded %23 hash from the exchange code', async () => {
-      cacheService.get.mockResolvedValue({ userId });
+      cacheService.getAndDelete.mockResolvedValue({ userId });
 
       const result = await service.consumeExchangeCode('abc-code%23');
 
       expect(result).toBe(userId);
-      expect(cacheService.get).toHaveBeenCalledWith(
+      expect(cacheService.getAndDelete).toHaveBeenCalledWith(
         'auth:oauth:exchange:abc-code',
       );
     });
 
     it('keeps raw value when percent-encoding is malformed', async () => {
-      cacheService.get.mockResolvedValue({ userId });
+      cacheService.getAndDelete.mockResolvedValue({ userId });
 
       const result = await service.consumeExchangeCode('abc%E0%A4');
 
       expect(result).toBe(userId);
-      expect(cacheService.get).toHaveBeenCalledWith(
+      expect(cacheService.getAndDelete).toHaveBeenCalledWith(
         'auth:oauth:exchange:abc%E0%A4',
       );
     });
 
     it('throws UnauthorizedException when code is missing from cache', async () => {
-      cacheService.get.mockResolvedValue(null);
+      cacheService.getAndDelete.mockResolvedValue(null);
 
       await expect(service.consumeExchangeCode('missing')).rejects.toThrow(
         UnauthorizedException,
@@ -635,7 +630,7 @@ describe('OauthExchangeService', () => {
     });
 
     it('throws UnauthorizedException when payload has no userId', async () => {
-      cacheService.get.mockResolvedValue({ userId: '' });
+      cacheService.getAndDelete.mockResolvedValue({ userId: '' });
 
       await expect(service.consumeExchangeCode('invalid')).rejects.toThrow(
         UnauthorizedException,
@@ -647,7 +642,7 @@ describe('OauthExchangeService', () => {
     });
 
     it('throws UnauthorizedException when payload is undefined userId', async () => {
-      cacheService.get.mockResolvedValue({});
+      cacheService.getAndDelete.mockResolvedValue({});
 
       await expect(service.consumeExchangeCode('empty')).rejects.toThrow(
         'Invalid or expired exchange code',

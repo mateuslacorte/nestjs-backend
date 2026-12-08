@@ -7,6 +7,8 @@ import axios from 'axios';
 export interface BitbucketProfilePayload {
     bitbucketId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -78,7 +80,8 @@ export class BitbucketStrategy extends PassportStrategy(Strategy, 'bitbucket') {
             { headers },
         );
 
-        const email = this.pickEmail(emails?.values);
+        const picked = this.pickEmail(emails?.values);
+        const email = picked?.email;
         if (!email) {
             throw new UnauthorizedException('Bitbucket account did not provide an email');
         }
@@ -94,33 +97,19 @@ export class BitbucketStrategy extends PassportStrategy(Strategy, 'bitbucket') {
         return {
             bitbucketId: user.uuid,
             email,
+            emailVerified: picked?.is_confirmed === true,
             firstName,
             lastName,
         };
     }
 
-    private pickEmail(values?: BitbucketEmailEntry[]): string | undefined {
-        if (!values?.length) {
-            return undefined;
-        }
-
-        const primaryConfirmed = values.find(
-            (e) => e.is_primary && e.is_confirmed && e.email,
+    private pickEmail(values?: BitbucketEmailEntry[]): BitbucketEmailEntry | undefined {
+        const withEmail = (values ?? []).filter((e) => e.email);
+        return (
+            withEmail.find((e) => e.is_primary && e.is_confirmed) ??
+            withEmail.find((e) => e.is_primary) ??
+            withEmail.find((e) => e.is_confirmed) ??
+            withEmail[0]
         );
-        if (primaryConfirmed?.email) {
-            return primaryConfirmed.email;
-        }
-
-        const primary = values.find((e) => e.is_primary && e.email);
-        if (primary?.email) {
-            return primary.email;
-        }
-
-        const confirmed = values.find((e) => e.is_confirmed && e.email);
-        if (confirmed?.email) {
-            return confirmed.email;
-        }
-
-        return values.find((e) => e.email)?.email;
     }
 }

@@ -57,6 +57,8 @@ describe('AuditInterceptor', () => {
   });
 
   it('records success with CF IP/port and body identifier', (done) => {
+    // CF-Connecting-IP only counts behind Cloudflare: flag on and a Cloudflare peer.
+    process.env.TRUST_CLOUDFLARE = 'true';
     reflector.getAllAndOverride.mockReturnValue({
       action: 'auth.login',
       category: 'auth',
@@ -77,6 +79,7 @@ describe('AuditInterceptor', () => {
             'user-agent': 'jest',
             'cf-device-accept-ch': 'Sec-CH-UA-Model',
           },
+          socket: { remoteAddress: '173.245.48.1' } as AppRequest['socket'],
           body: { email: 'a@b.com', password: 'x' },
         }),
         next,
@@ -94,6 +97,7 @@ describe('AuditInterceptor', () => {
             metadata: { cfDeviceAcceptCh: 'Sec-CH-UA-Model' },
           }),
         );
+        delete process.env.TRUST_CLOUDFLARE;
         done();
       });
   });

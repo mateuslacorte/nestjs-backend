@@ -1,5 +1,6 @@
 jest.mock('@common/crypto/password.util', () => ({
   verifyPassword: jest.fn(),
+  hashPassword: jest.fn().mockResolvedValue('$argon2id$dummy'),
 }));
 
 jest.mock('./utils/generate-random-display-name.util', () => ({
@@ -19,7 +20,8 @@ jest.mock('crypto', () => {
   };
 });
 
-import { verifyPassword } from '@common/crypto/password.util';
+import { hashPassword, verifyPassword } from '@common/crypto/password.util';
+import { hashToken } from '@common/crypto/token.util';
 import {
   BadRequestException,
   ConflictException,
@@ -65,6 +67,7 @@ function createUser(overrides: Partial<IUser> = {}): IUser {
     email: 'jane@example.com',
     password: 'hashed-password',
     isActive: true,
+    emailVerified: true,
     roles: [Role.USER],
     ...overrides,
   };
@@ -170,18 +173,19 @@ describe('AuthService', () => {
     findByMetamaskId: jest.Mock;
     findByActiveDirectoryId: jest.Mock;
     findByAppleId: jest.Mock;
-    findByEmailVerificationToken: jest.Mock;
-    findByPasswordToken: jest.Mock;
+    consumePasswordResetToken: jest.Mock;
+    activateWithVerificationToken: jest.Mock;
     update: jest.Mock;
     updateAndAwaitUser: jest.Mock;
     updateResetToken: jest.Mock;
     updatePassword: jest.Mock;
   };
-  let jwtService: { sign: jest.Mock; verify: jest.Mock };
+  let jwtService: { sign: jest.Mock; verify: jest.Mock; decode: jest.Mock };
   let configService: { get: jest.Mock };
   let emailService: {
     sendEmailConfirmation: jest.Mock;
     sendPasswordReset: jest.Mock;
+    sendAccountExists: jest.Mock;
   };
   let oauthExchangeService: {
     createExchangeCode: jest.Mock;
@@ -192,10 +196,20 @@ describe('AuthService', () => {
     createNonce: jest.Mock;
     verifyAndGetProfile: jest.Mock;
   };
-  let cacheService: {
-    get: jest.Mock;
-    set: jest.Mock;
-    del: jest.Mock;
+  let tokenRevocation: {
+    sessionMaxAgeSeconds: number;
+    isAccessTokenRevoked: jest.Mock;
+    isTokenRevoked: jest.Mock;
+    isFamilyRevoked: jest.Mock;
+    isRevokedForUser: jest.Mock;
+    revokeToken: jest.Mock;
+    revokeFamily: jest.Mock;
+    revokeAllSessions: jest.Mock;
+  };
+  let loginAttempts: {
+    assertNotLocked: jest.Mock;
+    recordFailure: jest.Mock;
+    reset: jest.Mock;
   };
   beforeEach(() => {
     usersService = {
@@ -223,8 +237,8 @@ describe('AuthService', () => {
       findByMetamaskId: jest.fn(),
       findByActiveDirectoryId: jest.fn(),
       findByAppleId: jest.fn(),
-      findByEmailVerificationToken: jest.fn(),
-      findByPasswordToken: jest.fn(),
+      consumePasswordResetToken: jest.fn(),
+      activateWithVerificationToken: jest.fn(),
       update: jest.fn(),
       updateAndAwaitUser: jest.fn().mockImplementation((...args: unknown[]) => (usersService.update as jest.Mock)(...args)),
       updateResetToken: jest.fn(),
@@ -239,6 +253,7 @@ describe('AuthService', () => {
         return 'access-token';
       }),
       verify: jest.fn(),
+      decode: jest.fn(),
     };
 
     configService = {
@@ -248,6 +263,7 @@ describe('AuthService', () => {
     emailService = {
       sendEmailConfirmation: jest.fn().mockResolvedValue(undefined),
       sendPasswordReset: jest.fn().mockResolvedValue(undefined),
+      sendAccountExists: jest.fn().mockResolvedValue(undefined),
     };
 
     oauthExchangeService = {
@@ -264,10 +280,21 @@ describe('AuthService', () => {
       verifyAndGetProfile: jest.fn(),
     };
 
-    cacheService = {
-      get: jest.fn().mockResolvedValue(undefined),
-      set: jest.fn().mockResolvedValue(undefined),
-      del: jest.fn().mockResolvedValue(undefined),
+    tokenRevocation = {
+      sessionMaxAgeSeconds: 30 * 24 * 3600,
+      isAccessTokenRevoked: jest.fn().mockResolvedValue(false),
+      isTokenRevoked: jest.fn().mockResolvedValue(false),
+      isFamilyRevoked: jest.fn().mockResolvedValue(false),
+      isRevokedForUser: jest.fn().mockResolvedValue(false),
+      revokeToken: jest.fn().mockResolvedValue(undefined),
+      revokeFamily: jest.fn().mockResolvedValue(undefined),
+      revokeAllSessions: jest.fn().mockResolvedValue(undefined),
+    };
+
+    loginAttempts = {
+      assertNotLocked: jest.fn().mockResolvedValue(undefined),
+      recordFailure: jest.fn().mockResolvedValue(undefined),
+      reset: jest.fn().mockResolvedValue(undefined),
     };
 
     service = new AuthService(
@@ -278,7 +305,8 @@ describe('AuthService', () => {
       oauthExchangeService as unknown as OauthExchangeService,
       activeDirectoryLdapService as unknown as import('./services/active-directory-ldap.service').ActiveDirectoryLdapService,
       metamaskSiweService as unknown as import('./services/metamask-siwe.service').MetamaskSiweService,
-      cacheService as unknown as import('@common/cache/cache.service').CacheService,
+      tokenRevocation as unknown as import('@common/auth/token-revocation.service').TokenRevocationService,
+      loginAttempts as unknown as import('./services/login-attempt.service').LoginAttemptService,
     );
 
     mockRandomBytes.mockImplementation((size: number) =>
@@ -299,160 +327,99 @@ describe('AuthService', () => {
       password: 'Str0ng!P@ssw0rd',
       confirmPassword: 'Str0ng!P@ssw0rd',
     };
+    const flush = () => new Promise((r) => setImmediate(r));
 
     it('throws 400 when passwords do not match', async () => {
       await expect(
-        service.register({ ...registerDto, confirmPassword: 'Mismatch!' }),
+        service.register({ ...registerDto, confirmPassword: 'other' }),
       ).rejects.toThrow(new BadRequestException('Passwords do not match'));
     });
 
-    it('throws 409 when email already exists', async () => {
+    it('answers the same for an existing email, hashes anyway and notifies the owner', async () => {
       usersService.findByEmail.mockResolvedValue(createUser());
 
-      await expect(service.register(registerDto)).rejects.toThrow(
-        new ConflictException('A user with this email already exists'),
-      );
+      const result = await service.register(registerDto);
+      await flush();
+
+      expect(result).toEqual({ message: expect.stringContaining('Registration received') });
+      expect(hashPassword).toHaveBeenCalledWith(registerDto.password);
+      expect(usersService.create).not.toHaveBeenCalled();
+      expect(emailService.sendAccountExists).toHaveBeenCalledWith('jane@example.com');
     });
 
-    it('creates inactive user, sends verification, returns user and message without tokens', async () => {
-      const newUser = createUser({ isActive: false, roles: [], password: 'hash' });
-      usersService.findByEmail
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(newUser);
-      usersService.create.mockResolvedValue(newUser);
-      usersService.update.mockResolvedValue(newUser);
+    it('creates an inactive user and emails a code whose hash, not the code, is stored', async () => {
+      usersService.findByEmail.mockResolvedValue(null);
+      usersService.create.mockResolvedValue(createUser({ id: 'new-1', isActive: false }));
+      usersService.update.mockResolvedValue({ operationId: 'op', status: 'pending' });
 
       const result = await service.register(registerDto);
+      await flush();
 
-      expect(usersService.create).toHaveBeenCalledWith({
-        firstName: 'Jane',
-        lastName: 'Smith',
-        username: 'janesmith',
-        email: 'jane@example.com',
-        password: 'Str0ng!P@ssw0rd',
-        isActive: false,
-        roles: [],
-      });
-      expect(usersService.update).toHaveBeenCalledWith(
-        'user-1',
-        expect.objectContaining({
-          emailVerificationToken: expect.any(String),
-          emailVerificationExpires: expect.any(Date),
-        }),
+      expect(result).toEqual({ message: expect.stringContaining('Registration received') });
+      expect(result).not.toHaveProperty('user');
+      expect(usersService.create).toHaveBeenCalledWith(
+        expect.objectContaining({ email: 'jane@example.com', isActive: false, roles: [] }),
       );
-      expect(emailService.sendEmailConfirmation).toHaveBeenCalledWith(
-        'jane@example.com',
-        expect.any(String),
-      );
-      expect(result).toEqual({
-        user: expect.not.objectContaining({ password: expect.anything() }),
-        message:
-          'Registration successful. Please check your email to confirm your account.',
-      });
-      expect(result).not.toHaveProperty('accessToken');
-      expect(result).not.toHaveProperty('refreshToken');
+      const sentToken = emailService.sendEmailConfirmation.mock.calls[0][1] as string;
+      const stored = usersService.update.mock.calls[0][1] as Record<string, unknown>;
+      expect(stored.emailVerificationToken).toBe(hashToken(sentToken));
+      expect(stored.emailVerificationToken).not.toBe(sentToken);
+      expect(stored.emailVerificationExpires).toBeInstanceOf(Date);
+    });
+
+    it('logs instead of failing when the background email fails', async () => {
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      usersService.findByEmail.mockResolvedValue(createUser());
+      emailService.sendAccountExists.mockRejectedValue(new Error('smtp down'));
+
+      await expect(service.register(registerDto)).resolves.toBeDefined();
+      await flush();
+
+      expect(errorSpy).toHaveBeenCalledWith('Background account-exists email failed', expect.any(Error));
+      errorSpy.mockRestore();
     });
   });
 
-  describe('createEmailVerificationToken', () => {
-    it('throws 404 when user is not found', async () => {
+  describe('resendVerification', () => {
+    it('does nothing for an unknown email', async () => {
       usersService.findByEmail.mockResolvedValue(null);
-
-      await expect(
-        service.createEmailVerificationToken('missing@example.com'),
-      ).rejects.toThrow(new NotFoundException('User not found'));
+      await service.resendVerification('x@example.com');
+      expect(emailService.sendEmailConfirmation).not.toHaveBeenCalled();
     });
 
-    it('generates token and updates user', async () => {
-      const user = createUser();
-      usersService.findByEmail.mockResolvedValue(user);
-      usersService.update.mockResolvedValue(user);
-
-      const token = await service.createEmailVerificationToken(user.email);
-
-      expect(token).toMatch(/^[0-9a-f]{64}$/);
-      expect(mockRandomBytes).toHaveBeenCalledWith(32);
-      expect(usersService.update).toHaveBeenCalledWith('user-1', {
-        emailVerificationToken: token,
-        emailVerificationExpires: expect.any(Date),
-      });
+    it('does nothing for an already verified account', async () => {
+      usersService.findByEmail.mockResolvedValue(createUser({ isActive: true }));
+      await service.resendVerification('jane@example.com');
+      expect(emailService.sendEmailConfirmation).not.toHaveBeenCalled();
     });
-  });
 
-  describe('sendEmailVerification', () => {
-    it('delegates to EmailService.sendEmailConfirmation', async () => {
-      await service.sendEmailVerification('jane@example.com', '123456');
+    it('issues a fresh code for an account waiting for verification', async () => {
+      usersService.findByEmail.mockResolvedValue(createUser({ id: 'u1', isActive: false }));
+      usersService.update.mockResolvedValue({ operationId: 'op', status: 'pending' });
 
-      expect(emailService.sendEmailConfirmation).toHaveBeenCalledWith(
-        'jane@example.com',
-        '123456',
-      );
+      await service.resendVerification('jane@example.com');
+
+      expect(usersService.update).toHaveBeenCalledWith('u1', expect.objectContaining({
+        emailVerificationToken: expect.stringMatching(/^[0-9a-f]{64}$/),
+      }));
+      expect(emailService.sendEmailConfirmation).toHaveBeenCalledWith('jane@example.com', expect.any(String));
     });
   });
 
   describe('verifyEmail', () => {
-    it('throws 404 when user is not found by token', async () => {
-      usersService.findByEmailVerificationToken.mockResolvedValue(null);
+    it('consumes the code by its hash and returns true', async () => {
+      usersService.activateWithVerificationToken.mockResolvedValue('u1');
 
-      await expect(service.verifyEmail('bad-token')).rejects.toThrow(
-        new NotFoundException('Invalid verification token'),
-      );
+      await expect(service.verifyEmail('plain-code')).resolves.toBe(true);
+      expect(usersService.activateWithVerificationToken).toHaveBeenCalledWith(hashToken('plain-code'));
     });
 
-    it('throws 400 when verification fields are missing', async () => {
-      usersService.findByEmailVerificationToken.mockResolvedValue(
-        createUser({
-          emailVerificationToken: undefined,
-          emailVerificationExpires: undefined,
-        }),
-      );
+    it('throws 400 for an unknown, used or expired code', async () => {
+      usersService.activateWithVerificationToken.mockResolvedValue(null);
 
-      await expect(service.verifyEmail('tok')).rejects.toThrow(
+      await expect(service.verifyEmail('used')).rejects.toThrow(
         new BadRequestException('Invalid or expired verification token'),
       );
-    });
-
-    it('throws 400 when token is expired', async () => {
-      usersService.findByEmailVerificationToken.mockResolvedValue(
-        createUser({
-          emailVerificationToken: '123456',
-          emailVerificationExpires: new Date('2020-01-01'),
-        }),
-      );
-
-      await expect(service.verifyEmail('123456')).rejects.toThrow(
-        new BadRequestException('Verification token has expired'),
-      );
-    });
-
-    it('throws 400 when token does not match', async () => {
-      usersService.findByEmailVerificationToken.mockResolvedValue(
-        createUser({
-          emailVerificationToken: '111111',
-          emailVerificationExpires: new Date(Date.now() + 86400000),
-        }),
-      );
-
-      await expect(service.verifyEmail('222222')).rejects.toThrow(
-        new BadRequestException('Invalid verification token'),
-      );
-    });
-
-    it('activates user and clears verification fields on success', async () => {
-      const user = createUser({
-        isActive: false,
-        emailVerificationToken: '123456',
-        emailVerificationExpires: new Date(Date.now() + 86400000),
-      });
-      usersService.findByEmailVerificationToken.mockResolvedValue(user);
-      usersService.update.mockResolvedValue({ ...user, isActive: true });
-
-      await expect(service.verifyEmail('123456')).resolves.toBe(true);
-      expect(usersService.update).toHaveBeenCalledWith('user-1', {
-        isActive: true,
-        emailVerificationToken: undefined,
-        emailVerificationExpires: undefined,
-      });
     });
   });
 
@@ -514,15 +481,24 @@ describe('AuthService', () => {
       password: 'Str0ng!P@ssw0rd',
     };
 
-    it('throws 401 for invalid credentials', async () => {
+    it('throws 401 and records a failure for invalid credentials', async () => {
       usersService.findByEmail.mockResolvedValue(null);
 
       await expect(service.login(loginDto)).rejects.toThrow(
         new UnauthorizedException('Invalid credentials'),
       );
+      expect(loginAttempts.recordFailure).toHaveBeenCalledWith('jane@example.com');
+      expect(loginAttempts.reset).not.toHaveBeenCalled();
     });
 
-    it('returns sanitized user and tokens on success', async () => {
+    it('refuses while the account is locked, before checking the password', async () => {
+      loginAttempts.assertNotLocked.mockRejectedValue(new Error('Too many failed attempts'));
+
+      await expect(service.login(loginDto)).rejects.toThrow('Too many failed attempts');
+      expect(usersService.findByEmail).not.toHaveBeenCalled();
+    });
+
+    it('returns sanitized user and tokens on success and clears the failure count', async () => {
       usersService.findByEmail.mockResolvedValue(createUser({ googleId: 'google-1' }));
       (verifyPassword as jest.Mock).mockResolvedValue(true);
 
@@ -537,17 +513,29 @@ describe('AuthService', () => {
         accessToken: 'access-token',
         refreshToken: 'refresh-token',
       });
-      expect(result.user).toMatchObject({
-        email: 'jane@example.com',
-      });
+      expect(result.user).toMatchObject({ email: 'jane@example.com' });
+      expect(loginAttempts.reset).toHaveBeenCalledWith('jane@example.com');
     });
 
-    it('records failed login attempts', async () => {
-      usersService.findByEmail.mockResolvedValue(null);
-
-      await expect(service.login(loginDto)).rejects.toThrow(
-        new UnauthorizedException('Invalid credentials'),
+    it('signs tokens with HS256, issuer, per-kind audience and a jti; refresh carries family and auth time', async () => {
+      configService.get.mockImplementation((key: string) =>
+        ({ ...defaultConfig, 'jwt.issuer': 'iss', 'jwt.accessAudience': 'a', 'jwt.refreshAudience': 'r' })[key],
       );
+      usersService.findByEmail.mockResolvedValue(createUser());
+      (verifyPassword as jest.Mock).mockResolvedValue(true);
+
+      await service.login(loginDto);
+
+      const [accessPayload, accessOpts] = jwtService.sign.mock.calls[0];
+      const [refreshPayload, refreshOpts] = jwtService.sign.mock.calls[1];
+      expect(accessPayload).toEqual(expect.objectContaining({ id: 'user-1', jti: expect.any(String) }));
+      expect(accessOpts).toEqual(expect.objectContaining({ algorithm: 'HS256', issuer: 'iss', audience: 'a' }));
+      expect(refreshPayload).toEqual(expect.objectContaining({
+        jti: expect.any(String),
+        fam: expect.any(String),
+        authTime: expect.any(Number),
+      }));
+      expect(refreshOpts).toEqual(expect.objectContaining({ audience: 'r', secret: 'jwt-refresh-secret' }));
     });
   });
 
@@ -555,6 +543,7 @@ describe('AuthService', () => {
     const adProfile = {
       activeDirectoryId: 'ad-guid-001',
       email: 'jdoe@example.com',
+      emailVerified: true,
       firstName: 'John',
       lastName: 'Doe',
       samAccountName: 'jdoe',
@@ -581,6 +570,27 @@ describe('AuthService', () => {
         accessToken: 'access-token',
         refreshToken: 'refresh-token',
       });
+    });
+
+    it('counts failed binds toward the lockout and resets it on success', async () => {
+      activeDirectoryLdapService.authenticate.mockRejectedValueOnce(new UnauthorizedException('Invalid credentials'));
+      await expect(service.loginWithActiveDirectory({ username: 'jdoe', password: 'bad' })).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(loginAttempts.recordFailure).toHaveBeenCalledWith('ad:jdoe');
+
+      activeDirectoryLdapService.authenticate.mockResolvedValue(adProfile);
+      usersService.findByActiveDirectoryId.mockResolvedValue(createUser({ activeDirectoryId: 'ad-guid-001' }));
+      await service.loginWithActiveDirectory({ username: 'jdoe', password: 'pass' });
+      expect(loginAttempts.reset).toHaveBeenCalledWith('ad:jdoe');
+    });
+
+    it('does not count directory outages as failed attempts', async () => {
+      activeDirectoryLdapService.authenticate.mockRejectedValueOnce(new ServiceUnavailableException('LDAP down'));
+      await expect(service.loginWithActiveDirectory({ username: 'jdoe', password: 'x' })).rejects.toThrow(
+        ServiceUnavailableException,
+      );
+      expect(loginAttempts.recordFailure).not.toHaveBeenCalled();
     });
 
     it('links activeDirectoryId to existing email user', async () => {
@@ -940,396 +950,286 @@ describe('AuthService', () => {
   });
 
   describe('validateUserById', () => {
-    it('delegates to UsersService.findById', async () => {
-      const user = createUser();
+    it('returns the user when the token is still valid', async () => {
+      const user = createUser({ passwordChangedAt: new Date(1000) });
       usersService.findById.mockResolvedValue(user);
 
-      await expect(service.validateUserById('user-1')).resolves.toBe(user);
-      expect(usersService.findById).toHaveBeenCalledWith('user-1');
+      await expect(service.validateUserById('user-1', { jti: 'j', iat: 5 })).resolves.toBe(user);
+      expect(tokenRevocation.isAccessTokenRevoked).toHaveBeenCalledWith(
+        { id: 'user-1', jti: 'j', iat: 5 },
+        user.passwordChangedAt,
+      );
     });
 
-    it('returns null when user is inactive', async () => {
+    it('returns null when user is missing or inactive', async () => {
+      usersService.findById.mockResolvedValue(null);
+      await expect(service.validateUserById('user-1', {})).resolves.toBeNull();
+
       usersService.findById.mockResolvedValue(createUser({ isActive: false }));
-
-      await expect(service.validateUserById('user-1')).resolves.toBeNull();
+      await expect(service.validateUserById('user-1', {})).resolves.toBeNull();
     });
 
-    it('returns null when user-level revocation key is set', async () => {
+    it('returns null when the token was revoked or predates a password change', async () => {
       usersService.findById.mockResolvedValue(createUser());
-      cacheService.get.mockResolvedValue(Date.now());
+      tokenRevocation.isAccessTokenRevoked.mockResolvedValue(true);
 
-      await expect(service.validateUserById('user-1')).resolves.toBeNull();
-      expect(cacheService.get).toHaveBeenCalledWith('auth:user:revoked:user-1');
-    });
-
-    it('passes when user exists and revocation key is absent', async () => {
-      const user = createUser();
-      usersService.findById.mockResolvedValue(user);
-      cacheService.get.mockResolvedValue(null);
-
-      await expect(service.validateUserById('user-1')).resolves.toBe(user);
+      await expect(service.validateUserById('user-1', { jti: 'j', iat: 1 })).resolves.toBeNull();
     });
   });
 
   describe('refreshToken', () => {
-    it('returns new tokens on success', async () => {
-      const user = createUser();
-      jwtService.verify.mockReturnValue({ id: 'user-1' });
-      usersService.findById.mockResolvedValue(user);
+    const now = () => Math.floor(Date.now() / 1000);
+    const valid = () => ({ id: 'user-1', jti: 'j1', fam: 'f1', authTime: now() - 60, iat: now() - 10, exp: now() + 600 });
 
-      const result = await service.refreshToken({
-        refreshToken: 'valid-refresh',
-      });
+    it('rotates: revokes the presented jti and keeps family and auth time', async () => {
+      const payload = valid();
+      jwtService.verify.mockReturnValue(payload);
+      usersService.findById.mockResolvedValue(createUser());
 
-      expect(jwtService.verify).toHaveBeenCalledWith('valid-refresh', {
-        secret: 'jwt-refresh-secret',
-      });
-      expect(result).toEqual({
+      await expect(service.refreshToken({ refreshToken: 'r' })).resolves.toEqual({
         accessToken: 'access-token',
         refreshToken: 'refresh-token',
       });
+      expect(jwtService.verify).toHaveBeenCalledWith('r', expect.objectContaining({
+        secret: 'jwt-refresh-secret',
+        algorithms: ['HS256'],
+      }));
+      expect(tokenRevocation.revokeToken).toHaveBeenCalledWith('refresh', 'j1', expect.any(Number));
+      const refreshPayload = jwtService.sign.mock.calls[1][0];
+      expect(refreshPayload).toEqual(expect.objectContaining({ fam: 'f1', authTime: payload.authTime }));
     });
 
-    it('revokes previous refresh jti before issuing new tokens', async () => {
-      const user = createUser();
-      jwtService.verify.mockReturnValue({ id: 'user-1', jti: 'jti-old' });
-      usersService.findById.mockResolvedValue(user);
-      cacheService.get.mockResolvedValue(undefined);
+    it('rejects tokens without jti, family or auth time (pre-upgrade tokens)', async () => {
+      jwtService.verify.mockReturnValue({ id: 'user-1', jti: 'j1' });
 
-      await service.refreshToken({ refreshToken: 'valid-refresh' });
+      await expect(service.refreshToken({ refreshToken: 'r' })).rejects.toThrow(UnauthorizedException);
+    });
 
-      expect(cacheService.set).toHaveBeenCalledWith(
-        'auth:refresh:revoke:jti-old',
-        true,
-        604800,
+    it('rejects a token whose family was revoked', async () => {
+      jwtService.verify.mockReturnValue(valid());
+      tokenRevocation.isFamilyRevoked.mockResolvedValue(true);
+
+      await expect(service.refreshToken({ refreshToken: 'r' })).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('revokes the whole family when an already rotated token is reused', async () => {
+      jwtService.verify.mockReturnValue(valid());
+      tokenRevocation.isTokenRevoked.mockResolvedValue(true);
+
+      await expect(service.refreshToken({ refreshToken: 'r' })).rejects.toThrow(UnauthorizedException);
+      expect(tokenRevocation.revokeFamily).toHaveBeenCalledWith('f1', tokenRevocation.sessionMaxAgeSeconds);
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('ends sessions older than the absolute lifetime', async () => {
+      jwtService.verify.mockReturnValue({ ...valid(), authTime: now() - tokenRevocation.sessionMaxAgeSeconds - 1 });
+
+      await expect(service.refreshToken({ refreshToken: 'r' })).rejects.toThrow(
+        'Session expired, please sign in again',
       );
     });
 
-    it.each([
-      ['30s', 30],
-      ['5m', 300],
-      ['2h', 7200],
-    ] as const)(
-      'parses refresh TTL %s as %s seconds when revoking jti',
-      async (expiresIn, ttlSeconds) => {
-        configService.get.mockImplementation((key: string) => {
-          if (key === 'jwt.refreshExpirationTime') return expiresIn;
-          return defaultConfig[key];
-        });
-        jwtService.verify.mockReturnValue({ id: 'user-1', jti: 'jti-ttl' });
-        usersService.findById.mockResolvedValue(createUser());
-        cacheService.get.mockResolvedValue(undefined);
-
-        await service.refreshToken({ refreshToken: 'valid-refresh' });
-
-        expect(cacheService.set).toHaveBeenCalledWith(
-          'auth:refresh:revoke:jti-ttl',
-          true,
-          ttlSeconds,
-        );
-      },
-    );
-
-    it('falls back to 7d TTL when revoking with an unparseable refresh expiration', async () => {
-      configService.get.mockImplementation((key: string) => {
-        if (key === 'jwt.refreshExpirationTime') return 'not-a-duration';
-        if (key === 'jwt.expirationTime') return '1h';
-        return defaultConfig[key];
-      });
-      jwtService.verify.mockReturnValue({ id: 'user-1', jti: 'jti-bad-ttl' });
-      usersService.findById.mockResolvedValue(createUser());
-      cacheService.get.mockResolvedValue(undefined);
-
-      await expect(
-        service.refreshToken({ refreshToken: 'valid-refresh' }),
-      ).rejects.toThrow(new UnauthorizedException('Invalid refresh token'));
-
-      expect(cacheService.set).toHaveBeenCalledWith(
-        'auth:refresh:revoke:jti-bad-ttl',
-        true,
-        604800,
-      );
-    });
-
-    it('rejects revoked refresh tokens', async () => {
-      jwtService.verify.mockReturnValue({ id: 'user-1', jti: 'jti-revoked' });
-      cacheService.get.mockResolvedValue(true);
-
-      await expect(
-        service.refreshToken({ refreshToken: 'valid-refresh' }),
-      ).rejects.toThrow(new UnauthorizedException('Invalid refresh token'));
-    });
-
-    it('rejects inactive users', async () => {
-      jwtService.verify.mockReturnValue({ id: 'user-1' });
+    it('rejects when the user is missing or inactive', async () => {
+      jwtService.verify.mockReturnValue(valid());
       usersService.findById.mockResolvedValue(createUser({ isActive: false }));
 
-      await expect(
-        service.refreshToken({ refreshToken: 'valid-refresh' }),
-      ).rejects.toThrow(new UnauthorizedException('Invalid refresh token'));
+      await expect(service.refreshToken({ refreshToken: 'r' })).rejects.toThrow(UnauthorizedException);
     });
 
-    it('rejects when user-level revocation key is set', async () => {
-      jwtService.verify.mockReturnValue({ id: 'user-1', jti: 'jti-1' });
+    it('rejects a token issued before the last password change', async () => {
+      jwtService.verify.mockReturnValue(valid());
+      usersService.findById.mockResolvedValue(createUser({ passwordChangedAt: new Date() }));
+
+      await expect(service.refreshToken({ refreshToken: 'r' })).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('rejects a token issued before the user sessions were revoked', async () => {
+      jwtService.verify.mockReturnValue(valid());
       usersService.findById.mockResolvedValue(createUser());
-      cacheService.get.mockImplementation((key: string) => {
-        if (key === 'auth:user:revoked:user-1') return Promise.resolve(Date.now());
-        return Promise.resolve(null);
-      });
+      tokenRevocation.isRevokedForUser.mockResolvedValue(true);
 
-      await expect(
-        service.refreshToken({ refreshToken: 'valid-refresh' }),
-      ).rejects.toThrow(new UnauthorizedException('Invalid refresh token'));
+      await expect(service.refreshToken({ refreshToken: 'r' })).rejects.toThrow(UnauthorizedException);
     });
 
-    it('uses jwt TTL fallbacks when expiration config is undefined', async () => {
-      configService.get.mockImplementation((key: string) => {
-        if (
-          key === 'jwt.jitterSeconds' ||
-          key === 'jwt.expirationTime' ||
-          key === 'jwt.refreshExpirationTime'
-        ) {
-          return undefined;
-        }
-        return defaultConfig[key];
-      });
-      const user = createUser();
-      jwtService.verify.mockReturnValue({ id: 'user-1', jti: 'jti-fallback' });
-      usersService.findById.mockResolvedValue(user);
-      cacheService.get.mockResolvedValue(undefined);
-
-      await service.refreshToken({ refreshToken: 'valid-refresh' });
-
-      expect(cacheService.set).toHaveBeenCalledWith(
-        'auth:refresh:revoke:jti-fallback',
-        true,
-        604800,
-      );
-      // withJitter converts default '1h' / '7d' string TTLs to seconds
-      expect(jwtService.sign).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'user-1' }),
-        expect.objectContaining({ expiresIn: 3600 }),
-      );
-      expect(jwtService.sign).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'user-1' }),
-        expect.objectContaining({ expiresIn: 604800 }),
-      );
-    });
-
-    it('wraps verification errors as 401 Invalid refresh token', async () => {
+    it('maps verification errors to 401 and lets 503 through', async () => {
       jwtService.verify.mockImplementation(() => {
-        throw new Error('invalid');
+        throw new Error('jwt malformed');
       });
+      await expect(service.refreshToken({ refreshToken: 'bad' })).rejects.toThrow(
+        new UnauthorizedException('Invalid refresh token'),
+      );
 
-      await expect(
-        service.refreshToken({ refreshToken: 'bad' }),
-      ).rejects.toThrow(new UnauthorizedException('Invalid refresh token'));
+      jwtService.verify.mockReturnValue(valid());
+      tokenRevocation.isFamilyRevoked.mockRejectedValue(new ServiceUnavailableException('Session store unavailable'));
+      await expect(service.refreshToken({ refreshToken: 'r' })).rejects.toBeInstanceOf(ServiceUnavailableException);
     });
 
-    it('wraps user-not-found as 401 Invalid refresh token', async () => {
-      jwtService.verify.mockReturnValue({ id: 'missing' });
-      usersService.findById.mockResolvedValue(null);
+    it('uses a default revocation TTL when the token has no exp', async () => {
+      const { exp: _exp, ...noExp } = valid();
+      jwtService.verify.mockReturnValue(noExp);
+      usersService.findById.mockResolvedValue(createUser());
 
-      await expect(
-        service.refreshToken({ refreshToken: 'valid-refresh' }),
-      ).rejects.toThrow(new UnauthorizedException('Invalid refresh token'));
+      await service.refreshToken({ refreshToken: 'r' });
+      expect(tokenRevocation.revokeToken).toHaveBeenCalledWith('refresh', 'j1', 3600);
     });
   });
 
-  describe('createPasswordResetToken', () => {
-    it('returns null when user is not found (anti-enumeration)', async () => {
-      usersService.findByEmail.mockResolvedValue(null);
+  describe('logout', () => {
+    it('revokes the access jti for its remaining life and the refresh family', async () => {
+      const exp = Math.floor(Date.now() / 1000) + 120;
+      jwtService.decode.mockReturnValue({ jti: 'a1', exp });
+      jwtService.verify.mockReturnValue({ id: 'user-1', jti: 'r1', fam: 'f1', exp });
 
-      await expect(
-        service.createPasswordResetToken('missing@example.com'),
-      ).resolves.toBeNull();
+      await expect(service.logout('user-1', 'access.jwt', { refreshToken: 'r' })).resolves.toEqual({
+        message: 'Logged out',
+      });
+      expect(tokenRevocation.revokeToken).toHaveBeenCalledWith('access', 'a1', expect.any(Number));
+      expect(tokenRevocation.revokeToken).toHaveBeenCalledWith('refresh', 'r1', expect.any(Number));
+      expect(tokenRevocation.revokeFamily).toHaveBeenCalledWith('f1', tokenRevocation.sessionMaxAgeSeconds);
+      expect(tokenRevocation.revokeAllSessions).not.toHaveBeenCalled();
     });
 
-    it('generates token and updates reset fields', async () => {
-      const user = createUser();
-      usersService.findByEmail.mockResolvedValue(user);
-      usersService.updateResetToken.mockResolvedValue(user);
+    it('ignores a refresh token that is invalid or belongs to someone else', async () => {
+      jwtService.decode.mockReturnValue(null);
+      jwtService.verify.mockImplementationOnce(() => {
+        throw new Error('expired');
+      });
+      await service.logout('user-1', 'access.jwt', { refreshToken: 'bad' });
 
-      const token = await service.createPasswordResetToken(user.email);
+      jwtService.verify.mockReturnValueOnce({ id: 'someone-else', jti: 'r9', fam: 'f9' });
+      await service.logout('user-1', undefined, { refreshToken: 'theirs' });
 
-      expect(token).toMatch(/^[0-9a-f]{64}$/);
-      expect(mockRandomBytes).toHaveBeenCalledWith(32);
-      expect(usersService.updateResetToken).toHaveBeenCalledWith('user-1', {
-        passwordResetToken: token,
+      expect(tokenRevocation.revokeToken).not.toHaveBeenCalled();
+      expect(tokenRevocation.revokeFamily).not.toHaveBeenCalled();
+    });
+
+    it('skips missing jti or family claims', async () => {
+      jwtService.decode.mockReturnValue({});
+      jwtService.verify.mockReturnValue({ id: 'user-1' });
+
+      await service.logout('user-1', 'access.jwt', { refreshToken: 'r' });
+
+      expect(tokenRevocation.revokeToken).not.toHaveBeenCalled();
+      expect(tokenRevocation.revokeFamily).not.toHaveBeenCalled();
+    });
+
+    it('ends every session with allDevices', async () => {
+      await service.logout('user-1', undefined, { allDevices: true });
+
+      expect(tokenRevocation.revokeAllSessions).toHaveBeenCalledWith('user-1');
+    });
+  });
+
+  describe('requestPasswordReset', () => {
+    it('does nothing for an unknown email', async () => {
+      usersService.findByEmail.mockResolvedValue(null);
+
+      await service.requestPasswordReset('missing@example.com');
+
+      expect(usersService.updateResetToken).not.toHaveBeenCalled();
+      expect(emailService.sendPasswordReset).not.toHaveBeenCalled();
+    });
+
+    it('stores only the hash and emails the plain token', async () => {
+      usersService.findByEmail.mockResolvedValue(createUser({ id: 'u1' }));
+
+      await service.requestPasswordReset('jane@example.com');
+
+      const sent = emailService.sendPasswordReset.mock.calls[0][1] as string;
+      expect(usersService.updateResetToken).toHaveBeenCalledWith('u1', {
+        passwordResetToken: hashToken(sent),
         passwordResetExpires: expect.any(Date),
       });
+      expect(emailService.sendPasswordReset).toHaveBeenCalledWith('jane@example.com', sent);
     });
   });
 
   describe('resetPassword', () => {
-    const resetDto = {
-      token: '123456',
-      password: 'NewP@ssw0rd1',
-      confirmPassword: 'NewP@ssw0rd1',
-    };
+    const dto = { token: 'plain', password: 'N3w!Passw0rd', confirmPassword: 'N3w!Passw0rd' };
 
     it('throws 400 when passwords do not match', async () => {
-      await expect(
-        service.resetPassword({ ...resetDto, confirmPassword: 'other' }),
-      ).rejects.toThrow(new BadRequestException('Passwords do not match'));
-    });
-
-    it('throws 404 when user is not found', async () => {
-      usersService.findByPasswordToken.mockResolvedValue(null);
-
-      await expect(service.resetPassword(resetDto)).rejects.toThrow(
-        new NotFoundException('User not found'),
+      await expect(service.resetPassword({ ...dto, confirmPassword: 'x' })).rejects.toThrow(
+        new BadRequestException('Passwords do not match'),
       );
     });
 
-    it('throws 400 when reset fields are missing', async () => {
-      usersService.findByPasswordToken.mockResolvedValue(
-        createUser({
-          passwordResetToken: undefined,
-          passwordResetExpires: undefined,
-        }),
-      );
+    it('throws 400 for an unknown, used or expired token', async () => {
+      usersService.consumePasswordResetToken.mockResolvedValue(null);
 
-      await expect(service.resetPassword(resetDto)).rejects.toThrow(
+      await expect(service.resetPassword(dto)).rejects.toThrow(
         new BadRequestException('Invalid or expired reset token'),
       );
+      expect(usersService.updatePassword).not.toHaveBeenCalled();
     });
 
-    it('throws 400 when reset token is expired', async () => {
-      usersService.findByPasswordToken.mockResolvedValue(
-        createUser({
-          passwordResetToken: '123456',
-          passwordResetExpires: new Date('2020-01-01'),
-        }),
-      );
+    it('consumes the token by its hash, then sets the new password', async () => {
+      usersService.consumePasswordResetToken.mockResolvedValue('u1');
 
-      await expect(service.resetPassword(resetDto)).rejects.toThrow(
-        new BadRequestException('Reset token has expired'),
-      );
-    });
-
-    it('throws 400 when token does not match', async () => {
-      usersService.findByPasswordToken.mockResolvedValue(
-        createUser({
-          passwordResetToken: '111111',
-          passwordResetExpires: new Date(Date.now() + 3600000),
-        }),
-      );
-
-      await expect(service.resetPassword(resetDto)).rejects.toThrow(
-        new BadRequestException('Invalid reset token'),
-      );
-    });
-
-    it('updates password and clears reset token on success', async () => {
-      usersService.findByPasswordToken.mockResolvedValue(
-        createUser({
-          passwordResetToken: '123456',
-          passwordResetExpires: new Date(Date.now() + 3600000),
-        }),
-      );
-      usersService.updatePassword.mockResolvedValue(createUser());
-
-      await expect(service.resetPassword(resetDto)).resolves.toBe(true);
-      expect(usersService.updatePassword).toHaveBeenCalledWith('user-1', {
-        password: 'NewP@ssw0rd1',
-        passwordResetToken: undefined,
-        passwordResetExpires: undefined,
-      });
-    });
-  });
-
-  describe('sendResetTokenEmail', () => {
-    it('delegates to EmailService.sendPasswordReset and returns token', async () => {
-      const result = await service.sendResetTokenEmail(
-        'jane@example.com',
-        '123456',
-      );
-
-      expect(emailService.sendPasswordReset).toHaveBeenCalledWith(
-        'jane@example.com',
-        '123456',
-      );
-      expect(result).toBe('123456');
+      await expect(service.resetPassword(dto)).resolves.toBe(true);
+      expect(usersService.consumePasswordResetToken).toHaveBeenCalledWith(hashToken('plain'));
+      expect(usersService.updatePassword).toHaveBeenCalledWith('u1', 'N3w!Passw0rd');
     });
   });
 
   describe('changePassword', () => {
-    const changeDto = {
+    const dto = {
       currentPassword: 'OldP@ssw0rd1',
-      newPassword: 'NewP@ssw0rd1',
-      confirmNewPassword: 'NewP@ssw0rd1',
+      newPassword: 'N3w!Passw0rd',
+      confirmNewPassword: 'N3w!Passw0rd',
     };
 
-    it('throws 400 when new passwords do not match', async () => {
+    it('throws 400 when the confirmation differs or the password is unchanged', async () => {
       await expect(
-        service.changePassword('user-1', {
-          ...changeDto,
-          confirmNewPassword: 'Mismatch!',
-        }),
-      ).rejects.toThrow(
-        new BadRequestException('New password and confirmation do not match'),
-      );
-    });
-
-    it('throws 400 when new password equals current password', async () => {
+        service.changePassword('u1', { ...dto, confirmNewPassword: 'x' }),
+      ).rejects.toThrow(BadRequestException);
       await expect(
-        service.changePassword('user-1', {
-          ...changeDto,
-          newPassword: changeDto.currentPassword,
-          confirmNewPassword: changeDto.currentPassword,
-        }),
-      ).rejects.toThrow(
-        new BadRequestException(
-          'New password must be different from the current password',
-        ),
-      );
+        service.changePassword('u1', { ...dto, newPassword: dto.currentPassword, confirmNewPassword: dto.currentPassword }),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('throws 404 when user is not found', async () => {
       usersService.findById.mockResolvedValue(null);
 
-      await expect(
-        service.changePassword('missing', changeDto),
-      ).rejects.toThrow(new NotFoundException('User not found'));
+      await expect(service.changePassword('u1', dto)).rejects.toThrow(new NotFoundException('User not found'));
     });
 
     it('throws 400 for social-only accounts without local password', async () => {
       usersService.findById.mockResolvedValue(createUser({ password: null }));
 
-      await expect(
-        service.changePassword('user-1', changeDto),
-      ).rejects.toThrow(
-        new BadRequestException(
-          'This account uses social login and has no local password',
-        ),
+      await expect(service.changePassword('u1', dto)).rejects.toThrow(
+        new BadRequestException('This account uses social login and has no local password'),
       );
     });
 
-    it('throws 400 when current password is incorrect', async () => {
-      usersService.findById.mockResolvedValue(createUser());
+    it('records a failure when the current password is wrong', async () => {
+      usersService.findById.mockResolvedValue(createUser({ password: '$argon2id$x' }));
       (verifyPassword as jest.Mock).mockResolvedValue(false);
 
-      await expect(
-        service.changePassword('user-1', changeDto),
-      ).rejects.toThrow(
+      await expect(service.changePassword('u1', dto)).rejects.toThrow(
         new BadRequestException('Current password is incorrect'),
       );
+      expect(loginAttempts.recordFailure).toHaveBeenCalledWith('change-password:u1');
+      expect(usersService.updatePassword).not.toHaveBeenCalled();
     });
 
-    it('updates password on success', async () => {
-      usersService.findById.mockResolvedValue(createUser());
-      (verifyPassword as jest.Mock).mockResolvedValue(true);
-      usersService.updatePassword.mockResolvedValue(createUser());
+    it('refuses while locked out', async () => {
+      loginAttempts.assertNotLocked.mockRejectedValue(new Error('Too many failed attempts'));
 
-      await expect(
-        service.changePassword('user-1', changeDto),
-      ).resolves.toEqual({ message: 'Password changed successfully' });
-      expect(usersService.updatePassword).toHaveBeenCalledWith('user-1', {
-        password: 'NewP@ssw0rd1',
-        passwordResetToken: undefined,
-        passwordResetExpires: undefined,
+      await expect(service.changePassword('u1', dto)).rejects.toThrow('Too many failed attempts');
+      expect(usersService.findById).not.toHaveBeenCalled();
+    });
+
+    it('updates the password and returns fresh tokens', async () => {
+      usersService.findById.mockResolvedValue(createUser({ password: '$argon2id$x' }));
+      (verifyPassword as jest.Mock).mockResolvedValue(true);
+
+      await expect(service.changePassword('u1', dto)).resolves.toEqual({
+        message: 'Password changed successfully',
+        accessToken: 'access-token',
+        refreshToken: 'refresh-token',
       });
+      expect(usersService.updatePassword).toHaveBeenCalledWith('u1', 'N3w!Passw0rd');
+      expect(loginAttempts.reset).toHaveBeenCalledWith('change-password:u1');
     });
   });
 
@@ -1343,12 +1243,26 @@ describe('AuthService', () => {
       });
       expect(jwtService.sign).toHaveBeenCalledTimes(2);
     });
+
+    it('falls back to 1h / 7d lifetimes and no jitter when config is missing', async () => {
+      configService.get.mockImplementation((key: string) =>
+        ['jwt.jitterSeconds', 'jwt.expirationTime', 'jwt.refreshExpirationTime'].includes(key)
+          ? undefined
+          : defaultConfig[key],
+      );
+
+      await service.issueTokensForUser(createUser());
+
+      expect(jwtService.sign.mock.calls[0][1]).toEqual(expect.objectContaining({ expiresIn: 3600 }));
+      expect(jwtService.sign.mock.calls[1][1]).toEqual(expect.objectContaining({ expiresIn: 604800 }));
+    });
   });
 
   describe('completeGoogleOAuth', () => {
     const profile: GoogleProfilePayload = {
       googleId: 'google-1',
       email: 'google@example.com',
+      emailVerified: true,
       firstName: 'Go',
       lastName: 'Ogler',
     };
@@ -1484,16 +1398,40 @@ describe('AuthService', () => {
       });
     });
 
-    it('rejects linking google id to inactive unverified email account', async () => {
+    it('rejects linking google id to an account whose email was never verified', async () => {
       usersService.findByGoogleId.mockResolvedValue(null);
       usersService.findByEmail.mockResolvedValue(
-        createUser({ email: profile.email, isActive: false }),
+        createUser({ email: profile.email, isActive: false, emailVerified: false }),
       );
 
       await expect(service.completeGoogleOAuth(profile, state)).rejects.toThrow(
         ConflictException,
       );
       expect(usersService.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects linking when the provider did not verify the email (pre-hijack guard)', async () => {
+      usersService.findByGoogleId.mockResolvedValue(null);
+      usersService.findByEmail.mockResolvedValue(createUser({ email: profile.email }));
+
+      await expect(
+        service.completeGoogleOAuth({ ...profile, emailVerified: false }, state),
+      ).rejects.toThrow(ConflictException);
+      expect(usersService.update).not.toHaveBeenCalled();
+      expect(usersService.create).not.toHaveBeenCalled();
+    });
+
+    it('stores the provider verification flag on new accounts', async () => {
+      usersService.findByGoogleId.mockResolvedValue(null);
+      usersService.findByEmail.mockResolvedValue(null);
+      usersService.findByUsername.mockResolvedValue(null);
+      usersService.create.mockResolvedValue(createUser({ id: 'new-g' }));
+
+      await service.completeGoogleOAuth({ ...profile, emailVerified: false }, state);
+
+      expect(usersService.create).toHaveBeenCalledWith(
+        expect.objectContaining({ email: profile.email, emailVerified: false }),
+      );
     });
 
     it('creates new user with dash lastName when empty', async () => {
@@ -1666,6 +1604,7 @@ describe('AuthService', () => {
     const profile: FacebookProfilePayload = {
       facebookId: 'fb-1',
       email: 'fb@example.com',
+      emailVerified: true,
       firstName: 'Face',
       lastName: 'Book',
     };
@@ -1763,6 +1702,7 @@ describe('AuthService', () => {
     const profile: TwitterProfilePayload = {
       twitterId: 'tw-1',
       email: 'tw@example.com',
+      emailVerified: true,
       firstName: 'Twit',
       lastName: 'Ter',
     };
@@ -1864,6 +1804,7 @@ describe('AuthService', () => {
     const profile: GithubProfilePayload = {
       githubId: 'gh-1',
       email: 'gh@example.com',
+      emailVerified: true,
       firstName: 'Git',
       lastName: 'Hub',
     };
@@ -1965,6 +1906,7 @@ describe('AuthService', () => {
     const profile: FigmaProfilePayload = {
       figmaId: 'fig-1',
       email: 'fig@example.com',
+      emailVerified: true,
       firstName: 'Fig',
       lastName: 'Ma',
     };
@@ -2066,6 +2008,7 @@ describe('AuthService', () => {
     const profile: LinkedinProfilePayload = {
       linkedinId: 'li-1',
       email: 'li@example.com',
+      emailVerified: true,
       firstName: 'Link',
       lastName: 'EdIn',
     };
@@ -2167,6 +2110,7 @@ describe('AuthService', () => {
     const profile: SlackProfilePayload = {
       slackId: 'U0R7JM',
       email: 'slack@example.com',
+      emailVerified: true,
       firstName: 'Slack',
       lastName: 'User',
     };
@@ -2268,6 +2212,7 @@ describe('AuthService', () => {
     const profile: AtlassianProfilePayload = {
       atlassianId: '712020:abc123',
       email: 'atlassian@example.com',
+      emailVerified: true,
       firstName: 'Atlassian',
       lastName: 'User',
     };
@@ -2369,6 +2314,7 @@ describe('AuthService', () => {
     const profile: GitlabProfilePayload = {
       gitlabId: '12345678',
       email: 'gitlab@example.com',
+      emailVerified: true,
       firstName: 'GitLab',
       lastName: 'User',
     };
@@ -2470,6 +2416,7 @@ describe('AuthService', () => {
     const profile: BitbucketProfilePayload = {
       bitbucketId: '{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}',
       email: 'bitbucket@example.com',
+      emailVerified: true,
       firstName: 'Bitbucket',
       lastName: 'User',
     };
@@ -2574,6 +2521,7 @@ describe('AuthService', () => {
     const profile: DiscordProfilePayload = {
       discordId: '123456789012345678',
       email: 'discord@example.com',
+      emailVerified: true,
       firstName: 'Discord',
       lastName: 'User',
     };
@@ -2678,6 +2626,7 @@ describe('AuthService', () => {
     const profile: TwitchProfilePayload = {
       twitchId: '141981764',
       email: 'twitch@example.com',
+      emailVerified: true,
       firstName: 'Twitch',
       lastName: 'User',
     };
@@ -2782,6 +2731,7 @@ describe('AuthService', () => {
     const profile: SteamProfilePayload = {
       steamId: '76561198000000000',
       email: '76561198000000000@users.noreply.steamcommunity.com',
+      emailVerified: true,
       firstName: 'Steam',
       lastName: 'User',
     };
@@ -2887,6 +2837,7 @@ describe('AuthService', () => {
     const profile: AppleProfilePayload = {
       appleId: 'apple-sub-001',
       email: 'user@privaterelay.appleid.com',
+      emailVerified: true,
       firstName: 'Jane',
       lastName: 'Doe',
     };
@@ -2988,6 +2939,7 @@ describe('AuthService', () => {
     const profile: AmazonProfilePayload = {
       amazonId: 'amzn1.account.abc123',
       email: 'amazon@example.com',
+      emailVerified: true,
       firstName: 'Jane',
       lastName: 'Doe',
     };
@@ -3090,6 +3042,7 @@ describe('AuthService', () => {
     const profile: PatreonProfilePayload = {
       patreonId: 'patreon-user-001',
       email: 'patreon@example.com',
+      emailVerified: true,
       firstName: 'Pat',
       lastName: 'Creator',
     };
@@ -3193,6 +3146,7 @@ describe('AuthService', () => {
     const profile: DropboxProfilePayload = {
       dropboxId: 'dbid:AAH4f99T0taONIb-OurWxbNQ6ywGRopQngc',
       email: 'dropbox@example.com',
+      emailVerified: true,
       firstName: 'Drop',
       lastName: 'Box',
     };

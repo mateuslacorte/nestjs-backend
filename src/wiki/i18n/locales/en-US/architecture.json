@@ -126,7 +126,7 @@
         },
         "throttling": {
           "title": "Rate limiting",
-          "description": "<code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">ThrottlerGuard</code> (global, Redis-backed) allows 120 requests per minute per IP by default; auth routes are stricter. Returns 429 when exceeded."
+          "description": "<code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">AppThrottlerGuard</code> (global, Redis-backed) allows 120 requests per minute per client IP by default; auth routes are stricter. Returns 429 when exceeded."
         },
         "jwtAuth": {
           "title": "JWT authentication",

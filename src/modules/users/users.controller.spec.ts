@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import {
   PATH_METADATA,
   METHOD_METADATA,
@@ -187,6 +188,13 @@ describe('UsersController', () => {
         q: undefined,
         isActive: false,
       });
+    });
+
+    it('rejects q longer than 100 characters with 400', async () => {
+      await expect(controller.search(undefined, undefined, 'x'.repeat(101))).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(usersService.search).not.toHaveBeenCalled();
     });
   });
 

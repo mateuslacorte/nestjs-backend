@@ -8,8 +8,8 @@
       "subtitle": "Every variable the API reads, grouped by area, with its default. Copy <code>.env.example</code> to <code>.env</code> for local runs; Docker Compose uses <code>.env.docker</code>."
     },
     "production": {
-      "title": "Required in production",
-      "intro": "With <code>NODE_ENV=production</code> (or <code>APP_ENV=production</code> for the JWT secrets) the API refuses to start unless these are set. Outside production they fall back to insecure development values.",
+      "title": "Required outside development/test",
+      "intro": "Unless <code>NODE_ENV</code> is <code>development</code> or <code>test</code> (so <code>production</code>, <code>staging</code> or anything else), the API refuses to start without these. Only development and test fall back to insecure local values.",
       "table": {
         "headers": [
           "Variable",
@@ -100,7 +100,7 @@
           [
             "<code>MONGO_URI</code>",
             "<code>mongodb://localhost:27017/database</code>",
-            "MongoDB connection string (write model)"
+            "MongoDB connection string (write model). In Compose it carries the root user and <code>authSource=admin</code>"
           ],
           [
             "<code>MONGO_POOL_MAX</code> / <code>MONGO_POOL_MIN</code>",
@@ -167,7 +167,7 @@
           [
             "<code>REDIS_PASSWORD</code>",
             "empty",
-            "Password (Compose sets one)"
+            "Password. Compose requires one"
           ],
           [
             "<code>REDIS_DB</code>",
@@ -241,7 +241,7 @@
           [
             "<code>JWT_SECRET</code> / <code>JWT_REFRESH_SECRET</code>",
             "dev fallback",
-            "See <em>Required in production</em>"
+            "See <em>Required outside development/test</em>"
           ],
           [
             "<code>JWT_EXPIRATION_TIME</code>",
@@ -254,9 +254,29 @@
             "Refresh token lifetime"
           ],
           [
+            "<code>JWT_SESSION_MAX_AGE</code>",
+            "<code>30d</code>",
+            "Absolute session lifetime counted from sign-in; refreshing never extends it"
+          ],
+          [
+            "<code>JWT_ISSUER</code>",
+            "<code>nestjs-backend</code>",
+            "<code>iss</code> claim, checked on every token"
+          ],
+          [
+            "<code>JWT_ACCESS_AUDIENCE</code> / <code>JWT_REFRESH_AUDIENCE</code>",
+            "<code>nestjs-backend:access</code> / <code>nestjs-backend:refresh</code>",
+            "<code>aud</code> claims; they keep access and refresh tokens from being swapped"
+          ],
+          [
             "<code>JWT_JITTER_SECONDS</code>",
             "<code>60</code>",
             "Random 0…N seconds added to token TTL to spread expirations"
+          ],
+          [
+            "<code>AUTH_LOCKOUT_THRESHOLD</code> / <code>AUTH_LOCKOUT_MINUTES</code>",
+            "<code>10</code> / <code>15</code>",
+            "Failed sign-ins per email or username before 429, and how long the lock lasts (<a href=\"/auth#sessions\">details</a>)"
           ],
           [
             "<code>SESSION_SECRET</code>",
@@ -267,6 +287,48 @@
             "<code>ARGON2_MEMORY_COST</code> / <code>ARGON2_TIME_COST</code> / <code>ARGON2_PARALLELISM</code>",
             "<code>19456</code> / <code>2</code> / <code>1</code>",
             "Password hashing cost (<a href=\"/platform/utilities#passwords\">details</a>)"
+          ]
+        ]
+      }
+    },
+    "network": {
+      "title": "Network & IP blocking",
+      "table": {
+        "headers": [
+          "Variable",
+          "Default",
+          "Description"
+        ],
+        "rows": [
+          [
+            "<code>TRUSTED_PROXIES</code>",
+            "empty (trust nothing)",
+            "Proxies allowed to set <code>X-Forwarded-For</code>: comma-separated IPs/CIDRs, a hop count, or <code>true</code>"
+          ],
+          [
+            "<code>TRUST_CLOUDFLARE</code>",
+            "<code>false</code>",
+            "Use <code>CF-Connecting-IP</code>, but only when the connection comes from a Cloudflare address"
+          ],
+          [
+            "<code>SECURITY_BLOCK_THRESHOLD</code>",
+            "<code>20</code>",
+            "Unknown routes per IP that trigger a block"
+          ],
+          [
+            "<code>SECURITY_BLOCK_WINDOW_MINUTES</code>",
+            "<code>10</code>",
+            "Window for counting those requests"
+          ],
+          [
+            "<code>SECURITY_BLOCK_TTL_MINUTES</code>",
+            "<code>60</code>",
+            "How long a block lasts"
+          ],
+          [
+            "<code>SECURITY_IP_ALLOWLIST</code>",
+            "loopback + private ranges",
+            "IPs/CIDRs that are never blocked"
           ]
         ]
       }
@@ -330,7 +392,7 @@
           [
             "<code>MINIO_ACCESS_KEY</code> / <code>MINIO_SECRET_KEY</code>",
             "empty",
-            "Credentials"
+            "Credentials. Compose requires them (no <code>minioadmin</code> default)"
           ],
           [
             "<code>MINIO_BUCKET</code>",
@@ -383,6 +445,11 @@
             "<code>OTEL_SERVICE_NAME</code>",
             "<code>nestjs-backend</code>",
             "Service name in traces (<a href=\"/platform/observability#tracing\">details</a>)"
+          ],
+          [
+            "<code>HEALTH_DETAILED</code>",
+            "<code>false</code>",
+            "<code>true</code> makes <code>/health</code> list each dependency; otherwise it answers only <code>{ status }</code> outside development/test"
           ]
         ]
       }
@@ -409,17 +476,27 @@
           [
             "<code>GRAPHQL_PLAYGROUND</code>",
             "<code>false</code>",
-            "Apollo Sandbox landing page"
+            "Apollo Sandbox landing page; keep off in production"
           ],
           [
             "<code>GRAPHQL_INTROSPECTION</code>",
             "<code>false</code>",
-            "Allow introspection queries"
+            "Allow introspection queries; keep off in production"
           ],
           [
             "<code>GRAPHQL_SORT_SCHEMA</code>",
             "<code>false</code>",
             "Sort the generated schema alphabetically"
+          ],
+          [
+            "<code>GRAPHQL_MAX_DEPTH</code>",
+            "<code>8</code>",
+            "Deepest field nesting a query may use"
+          ],
+          [
+            "<code>GRAPHQL_MAX_COMPLEXITY</code>",
+            "<code>1000</code>",
+            "Most fields one query may select (fragments count every time they are used)"
           ]
         ]
       }

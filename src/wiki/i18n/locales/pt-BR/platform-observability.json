@@ -18,12 +18,12 @@
         "rows": [
           [
             "<code>GET /health</code>",
-            "Ping no Redis, conectividade com PostgreSQL e MongoDB + configuração dos pools. <code>503</code> se algum estiver fora.",
+            "Ping no Redis e conectividade com PostgreSQL e MongoDB. <code>503</code> se algum estiver fora. Fora de development/test o corpo é só <code>{ \"status\" }</code>; defina <code>HEALTH_DETAILED=true</code> para listar cada dependência e as configurações de pool.",
             "<code>HEALTHCHECK</code> do Docker, monitores de uptime"
           ],
           [
             "<code>GET /api/v1/health/ready</code>",
-            "As mesmas verificações de <code>/health</code>",
+            "Mesmas checagens e mesma regra de detalhes do <code>/health</code>",
             "Readiness probe (parar de rotear tráfego enquanto uma dependência está fora)"
           ],
           [
@@ -152,7 +152,7 @@
       },
       "setupTitle": "Configuração inicial do Graylog (Docker Compose)",
       "setup": [
-        "Abra <a href=\"http://localhost:9009\" target=\"_blank\" rel=\"noopener\">http://localhost:9009</a> e entre com <code>admin</code> / <code>admin</code> (troque <code>GRAYLOG_ROOT_PASSWORD_SHA2</code> fora do ambiente local).",
+        "Abra <a href=\"http://localhost:9009\" target=\"_blank\" rel=\"noopener\">http://localhost:9009</a> e entre como <code>admin</code> com a senha cujo SHA-256 você colocou em <code>GRAYLOG_ROOT_PASSWORD_SHA2</code> (obrigatório no <code>.env.docker</code>; gere com <code>echo -n 'sua-senha' | shasum -a 256</code>).",
         "Vá em <strong>System → Inputs</strong>, escolha <strong>GELF HTTP</strong>, clique em <em>Launch new input</em>, mantenha a porta <code>12201</code>, bind <code>0.0.0.0</code>, e salve. O stack não cria esse input sozinho; enquanto ele não existir, o Graylog descarta os logs da API.",
         "Pesquise com campos como <code>correlationId:checkout-7f3a</code>, <code>_level_name:error</code> ou <code>type:errorResponse</code>."
       ],
@@ -161,8 +161,8 @@
         "description": "O patch de console em <code>src/common/graylog/graylog.service.ts</code> é o que envia cada linha de log, inclusive as de bibliotecas. Trocá-lo por outro logger, ou chamar o console original diretamente, faz os logs pararem de chegar ao Graylog sem aviso."
       },
       "redaction": {
-        "title": "Campos sensíveis são mascarados",
-        "description": "Corpos, query strings, params e respostas são registrados com chaves como <code>password</code>, <code>token</code>, <code>secret</code>, <code>authorization</code>, <code>cookie</code>, <code>refresh</code>, <code>client_secret</code>, <code>private key</code> e nomes terminados em <code>code</code> trocados por <code>[REDACTED]</code>. Use <code>@NoLog()</code> em rotas cujo payload nunca deve ser registrado."
+        "title": "Segredos e dados pessoais ficam fora dos logs",
+        "description": "Corpos, query strings, params e respostas são registrados com chaves como <code>password</code>, <code>token</code>, <code>secret</code>, <code>authorization</code>, <code>cookie</code>, <code>refresh</code>, <code>signature</code>, <code>nonce</code>, <code>client_secret</code>, <code>private key</code> e nomes terminados em <code>code</code> trocados por <code>[REDACTED]</code>. Endereços de e-mail em qualquer valor registrado viram <code>j***@example.com</code>. URLs são registradas sem a query string, e o header <code>Referer</code> também. Erros que não são <code>HttpException</code> respondem um <code>Internal server error</code> genérico com o <code>correlationId</code>; a mensagem real e o stack vão só para o log. Use <code>@NoLog()</code> em rotas cujo payload nunca deve ser registrado."
       }
     }
   }

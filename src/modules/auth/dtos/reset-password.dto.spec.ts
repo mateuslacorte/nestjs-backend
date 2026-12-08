@@ -21,7 +21,7 @@ describe('ResetPasswordDto', () => {
   }
 
   const validBase = {
-    token: '123abc456def789ghi',
+    token: 'a'.repeat(64),
     password: VALID_PASSWORD,
     confirmPassword: VALID_PASSWORD,
   };
@@ -52,7 +52,7 @@ describe('ResetPasswordDto', () => {
     });
     expect(messages(errors, 'password')).toEqual(
       expect.arrayContaining([
-        'password must be longer than or equal to 8 characters',
+        'Password must be at least 8 characters long',
       ]),
     );
   });
@@ -65,22 +65,18 @@ describe('ResetPasswordDto', () => {
     });
     expect(messages(errors, 'password')).toEqual(
       expect.arrayContaining([
-        'Password must contain at least 1 uppercase letter, 1 lowercase letter, 1 number, and 1 special character',
+        'Invalid password format',
       ]),
     );
   });
 
-  it('rejects password with disallowed special characters', async () => {
+  it('accepts password with # as the special character', async () => {
     const errors = await validateDto({
       ...validBase,
       password: 'NewStr0ng#Pass1',
       confirmPassword: 'NewStr0ng#Pass1',
     });
-    expect(messages(errors, 'password')).toEqual(
-      expect.arrayContaining([
-        'Password must contain at least 1 uppercase letter, 1 lowercase letter, 1 number, and 1 special character',
-      ]),
-    );
+    expect(messages(errors, 'password')).toEqual([]);
   });
 
   it('requires confirmPassword', async () => {

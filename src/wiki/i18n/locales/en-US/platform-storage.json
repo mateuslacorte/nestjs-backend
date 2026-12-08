@@ -131,7 +131,7 @@
       "title": "Local MinIO (Docker Compose)",
       "items": [
         "API: <code>http://localhost:9000</code>. Web console: <a href=\"http://localhost:9001\" target=\"_blank\" rel=\"noopener\">http://localhost:9001</a>.",
-        "Console login uses <code>MINIO_ACCESS_KEY</code> / <code>MINIO_SECRET_KEY</code> from <code>.env.docker</code> (<code>minioadmin</code> / <code>minioadmin</code> when unset).",
+        "Console login uses <code>MINIO_ACCESS_KEY</code> / <code>MINIO_SECRET_KEY</code> from <code>.env.docker</code>. Both are required: Compose does not start without them, and there is no <code>minioadmin</code> default.",
         "Inside Compose the API reaches MinIO at <code>minio:9000</code>, while browsers use <code>localhost:9000</code>. Presigned URLs are signed for the host the API used, so set <code>MINIO_PUBLIC_URL=http://localhost:9000</code> (with public read) if links must open from your browser during local development."
       ]
     }

@@ -14,6 +14,8 @@ import { BulkheadService } from '@common/bulkhead/bulkhead.service';
 import { CacheService } from '@common/cache/cache.service';
 import { OutboxService } from '@common/outbox/outbox.service';
 import { WS_CHANNEL_DOMAIN } from '@common/websocket/websocket.service';
+import { TokenRevocationService } from '@common/auth/token-revocation.service';
+import { hashPassword, isPasswordHashed } from '@common/crypto/password.util';
 
 export interface AsyncOperationResult {
   operationId: string;
@@ -29,6 +31,7 @@ export class UsersService {
     private readonly bulkhead: BulkheadService,
     private readonly cache: CacheService,
     private readonly outbox: OutboxService,
+    private readonly tokenRevocation: TokenRevocationService,
   ) {}
 
   async create(userData: CreateUserDto, actorId?: string): Promise<AsyncOperationResult> {
@@ -135,14 +138,6 @@ export class UsersService {
     return this.postgresRepo.findByAppleId(appleId, includePassword);
   }
 
-  async findByEmailVerificationToken(token: string): Promise<IUser | null> {
-    return this.postgresRepo.findByEmailVerificationToken(token);
-  }
-
-  async findByPasswordToken(token: string): Promise<IUser | null> {
-    return this.postgresRepo.findByPasswordToken(token);
-  }
-
   async update(id: string, updateUserDto: UpdateUserDto, actorId?: string): Promise<AsyncOperationResult> {
     const operationId = randomUUID();
     await this.bulkhead.execute(() => this.commandBus.execute(new UpdateUserCommand(id, updateUserDto, operationId, actorId)));
@@ -161,9 +156,10 @@ export class UsersService {
     return { operationId, status: 'pending' };
   }
 
+  /** Stores the sha256 of a reset token; the plain token only travels in the email. */
   async updateResetToken(userId: string | undefined, resetData: {
-    passwordResetToken: string | undefined;
-    passwordResetExpires: Date | undefined;
+    passwordResetToken: string;
+    passwordResetExpires: Date;
   }): Promise<void> {
     if (!userId) {
       throw new Error('Cannot update reset token: userId is required');
@@ -173,13 +169,45 @@ export class UsersService {
     await this.publishUserEvent(userId, 'user.password_reset_requested');
   }
 
-  async updatePassword(userId: string, passwordData: {
-    password: string;
-    passwordResetToken: string | undefined;
-    passwordResetExpires: Date | undefined;
-  }): Promise<void> {
-    await this.postgresRepo.update(userId, passwordData, false);
+  /** Single use: returns the user id and clears the token, or null if invalid/used/expired. */
+  async consumePasswordResetToken(tokenHash: string): Promise<string | null> {
+    return this.postgresRepo.consumePasswordResetToken(tokenHash);
+  }
+
+  /**
+   * Single use: activates the account behind a verification token hash and syncs the
+   * MongoDB write model, so a later projection cannot undo the activation.
+   */
+  async activateWithVerificationToken(tokenHash: string): Promise<string | null> {
+    const userId = await this.postgresRepo.consumeEmailVerificationToken(tokenHash);
+    if (!userId) {
+      return null;
+    }
+    await this.updateAndAwaitUser(userId, {
+      isActive: true,
+      emailVerified: true,
+      emailVerificationToken: null,
+      emailVerificationExpires: null,
+    });
     await this.cache.delPattern(`swr:*:users:findById:${userId}`);
+    return userId;
+  }
+
+  /**
+   * Sets a new password in both models, records when it changed (older tokens stop
+   * working) and disconnects the user's sockets on every instance.
+   */
+  async updatePassword(userId: string, password: string): Promise<void> {
+    const hashed = isPasswordHashed(password) ? password : await hashPassword(password);
+    const passwordChangedAt = new Date();
+    await this.postgresRepo.update(
+      userId,
+      { password: hashed, passwordChangedAt, passwordResetToken: null, passwordResetExpires: null },
+      false,
+    );
+    await this.updateAndAwaitUser(userId, { password: hashed, passwordChangedAt });
+    await this.cache.delPattern(`swr:*:users:findById:${userId}`);
+    await this.tokenRevocation.publishSessionsRevoked(userId);
     await this.publishUserEvent(userId, 'user.password_changed');
   }
 

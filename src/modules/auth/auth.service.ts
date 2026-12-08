@@ -41,7 +41,7 @@ import { AdLoginDto } from './dtos/ad-login.dto';
 import { MetamaskVerifyDto } from './dtos/metamask-verify.dto';
 import { Role } from './enums/role.enum';
 import { ExchangeCodeDto } from './dtos/exchange-code.dto';
-import { verifyPassword } from '@common/crypto/password.util';
+import { hashPassword, verifyPassword } from '@common/crypto/password.util';
 import { generateRandomDisplayName } from './utils/generate-random-display-name.util';
 import {
     AdGroupRoleMapping,
@@ -49,7 +49,31 @@ import {
     rolesEqual,
 } from '@config/ad-ldap-group-role-map.util';
 import { isAllowedOAuthRedirect } from './utils/oauth-redirect-allowlist.util';
-import { CacheService } from '@common/cache/cache.service';
+import { TokenRevocationService, issuedBefore } from '@common/auth/token-revocation.service';
+import { jwtSecret, jwtSignOptions, jwtVerifyOptions } from '@common/auth/jwt-options';
+import { generateToken, hashToken } from '@common/crypto/token.util';
+import { LoginAttemptService } from './services/login-attempt.service';
+import { LogoutDto } from './dtos/logout.dto';
+
+const REGISTRATION_MESSAGE =
+    'Registration received. If this email can be used, you will receive a message with the next step.';
+const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
+const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
+
+type RefreshPayload = {
+    id?: string;
+    jti?: string;
+    fam?: string;
+    authTime?: number;
+    iat?: number;
+    exp?: number;
+};
+
+/** Seconds until `exp` (JWT seconds), at least 1, so a revocation marker outlives the token. */
+function remainingSeconds(exp: number | undefined): number {
+    if (!exp) return 60 * 60;
+    return Math.max(1, exp - Math.floor(Date.now() / 1000));
+}
 
 @Injectable()
 export class AuthService {
@@ -62,132 +86,83 @@ export class AuthService {
         private readonly oauthExchangeService: OauthExchangeService,
         private readonly activeDirectoryLdapService: ActiveDirectoryLdapService,
         private readonly metamaskSiweService: MetamaskSiweService,
-        private readonly cacheService: CacheService,
+        private readonly tokenRevocation: TokenRevocationService,
+        private readonly loginAttempts: LoginAttemptService,
     ) {}
     /* istanbul ignore end */
 
     /**
-     * Register a new user
-     * @param registerDto - User registration data
-     * @returns The created user and access token
+     * Register a new user. The answer is the same whether or not the email is
+     * already registered (no account enumeration): the existing owner gets a notice
+     * by email instead, and both paths pay the same Argon2 cost.
      */
-    async register(registerDto: RegisterDto): Promise<{ user: PublicUser; message: string }> {
+    async register(registerDto: RegisterDto): Promise<{ message: string }> {
         const { password, confirmPassword, ...userData } = registerDto;
 
-        // Check if passwords match
         if (password !== confirmPassword) {
             throw new BadRequestException('Passwords do not match');
         }
 
-        // Check if user with email already exists
-        const existingUser = await this.usersService.findByEmail(
-            userData.email,
-        );
+        const existingUser = await this.usersService.findByEmail(userData.email);
         if (existingUser) {
-            throw new ConflictException(
-                'A user with this email already exists',
+            await hashPassword(password);
+            this.runInBackground(
+                () => this.emailService.sendAccountExists(existingUser.email),
+                'account-exists email',
             );
+            return { message: REGISTRATION_MESSAGE };
         }
 
-        // Create the user with isActive set to false
         const newUser = await this.usersService.createAndAwaitUser({
             ...userData,
-            password: password,
-            isActive: false, // Set to false until email is confirmed
+            password,
+            isActive: false,
             roles: [],
         });
 
-        // Generate email verification token and send confirmation email
-        const verificationToken = await this.createEmailVerificationToken(
-            newUser.email,
-        );
-        await this.sendEmailVerification(newUser.email, verificationToken);
-
-        // Do not issue JWTs until email is verified (isActive=true)
-        return {
-            user: this.sanitizeUser(newUser),
-            message:
-                'Registration successful. Please check your email to confirm your account.',
-        };
+        this.runInBackground(() => this.issueEmailVerification(newUser), 'verification email');
+        return { message: REGISTRATION_MESSAGE };
     }
 
     /**
-     * Create an email verification token for the user
-     * @param email - User email to create verification token for
-     * @returns The verification token
+     * Sends a fresh verification code. Silent for unknown or already verified emails.
      */
-    async createEmailVerificationToken(email: string): Promise<string> {
+    async resendVerification(email: string): Promise<void> {
         const user = await this.usersService.findByEmail(email);
-        if (!user) {
-            throw new NotFoundException('User not found');
+        if (!user || user.isActive) {
+            return;
         }
-
-        const verificationToken = randomBytes(32).toString('hex');
-
-        // Store the token with the user and set expiration (e.g., 24 hours from now)
-        const tokenExpiry = new Date(Date.now() + 86400000); // 24 hours
-
-        // Update user with verification token info
-        await this.usersService.update(user.id!, {
-            emailVerificationToken: verificationToken,
-            emailVerificationExpires: tokenExpiry
-        });
-
-        // Return the original (unhashed) token to be sent to the user
-        return verificationToken;
+        await this.issueEmailVerification(user);
     }
 
     /**
-     * Send email verification token via email
-     * @param email - User email to send verification token to
-     * @param token - The verification token to send
-     */
-    async sendEmailVerification(email: string, token: string): Promise<void> {
-        await this.emailService.sendEmailConfirmation(email, token);
-    }
-
-    /**
-     * Verify user's email using the verification token
-     * @param token - The verification token
-     * @returns True if email verification was successful
+     * Activates the account behind a verification token. Single use.
      */
     async verifyEmail(token: string): Promise<boolean> {
-        // Find user by token (you'll need to add this method to UsersService)
-        const user = await this.usersService.findByEmailVerificationToken(token);
-        if (!user) {
-            throw new NotFoundException('Invalid verification token');
-        }
-
-        // Check if user has a valid verification token
-        if (!user.emailVerificationToken || !user.emailVerificationExpires) {
+        const userId = await this.usersService.activateWithVerificationToken(hashToken(token));
+        if (!userId) {
             throw new BadRequestException('Invalid or expired verification token');
         }
-
-        // Check if token is expired
-        if (new Date() > new Date(user.emailVerificationExpires)) {
-            throw new BadRequestException('Verification token has expired');
-        }
-
-        // Verify the token
-        const isTokenValid = token === user.emailVerificationToken;
-        if (!isTokenValid) {
-            throw new BadRequestException('Invalid verification token');
-        }
-
-        // Update the user to be active and clear the verification token
-        await this.usersService.update(user.id!, {
-            isActive: true,
-            emailVerificationToken: undefined,
-            emailVerificationExpires: undefined,
-        });
-
         return true;
+    }
+
+    /** Stores only the token hash; the plain token goes out by email. */
+    private async issueEmailVerification(user: IUser): Promise<void> {
+        const token = generateToken();
+        await this.usersService.update(user.id!, {
+            emailVerificationToken: hashToken(token),
+            emailVerificationExpires: new Date(Date.now() + EMAIL_VERIFICATION_TTL_MS),
+        });
+        await this.emailService.sendEmailConfirmation(user.email, token);
+    }
+
+    /** Fire-and-forget so response time does not depend on SMTP or on the account existing. */
+    private runInBackground(task: () => Promise<unknown>, label: string): void {
+        void task().catch((err: unknown) => console.error(`Background ${label} failed`, err));
     }
 
     /**
      * Authenticate a user and generate tokens
-     * @param loginDto - User login credentials
-     * @returns The authenticated user and access token
      */
     async login(loginDto: LoginDto): Promise<{
         user: PublicUser;
@@ -196,13 +171,14 @@ export class AuthService {
     }> {
         const { email, password } = loginDto;
 
-        // Validate user credentials
+        await this.loginAttempts.assertNotLocked(email);
         const user = await this.validateUser(email, password);
         if (!user) {
+            await this.loginAttempts.recordFailure(email);
             throw new UnauthorizedException('Invalid credentials');
         }
+        await this.loginAttempts.reset(email);
 
-        // Generate tokens
         const tokens = await this.generateTokens(user);
 
         return {
@@ -219,10 +195,22 @@ export class AuthService {
         accessToken: string;
         refreshToken: string;
     }> {
-        const profile = await this.activeDirectoryLdapService.authenticate(
-            dto.username,
-            dto.password,
-        );
+        const lockKey = `ad:${dto.username}`;
+        await this.loginAttempts.assertNotLocked(lockKey);
+        let profile: ActiveDirectoryProfilePayload;
+        try {
+            profile = await this.activeDirectoryLdapService.authenticate(
+                dto.username,
+                dto.password,
+            );
+        } catch (err) {
+            if (err instanceof UnauthorizedException) {
+                await this.loginAttempts.recordFailure(lockKey);
+            }
+            throw err;
+        }
+        await this.loginAttempts.reset(lockKey);
+
         const user = await this.findOrCreateActiveDirectoryUser(profile);
         const tokens = await this.generateTokens(user);
 
@@ -263,18 +251,13 @@ export class AuthService {
 
     /**
      * Validate user by email and password
-     * @param email - User email
-     * @param password - User password
-     * @returns The validated user or null
      */
     async validateUser(email: string, password: string): Promise<IUser | null> {
         const user = await this.usersService.findByEmail(email, true);
-        if (!user || !user.password) {
-            return null;
-        }
-
-        const isPasswordValid = await verifyPassword(password, user.password);
-        if (!isPasswordValid) {
+        // Always run Argon2 so response time does not reveal whether the account exists.
+        const hash = user?.password ?? (await this.dummyPasswordHash());
+        const isPasswordValid = await verifyPassword(password, hash);
+        if (!user || !user.password || !isPasswordValid) {
             return null;
         }
 
@@ -287,63 +270,93 @@ export class AuthService {
         return userWithoutPassword as IUser;
     }
 
+    private dummyHashPromise?: Promise<string>;
+
+    /** Argon2 hash with the configured parameters, used when the account does not exist. */
+    private dummyPasswordHash(): Promise<string> {
+        this.dummyHashPromise ??= hashPassword(randomBytes(32).toString('hex'));
+        return this.dummyHashPromise;
+    }
+
     /**
-     * Validate user by ID (used by JWT strategy)
-     * @param userId - User ID
-     * @returns The validated user or null
+     * Validate the user behind an access token (used by JWT strategy). Rejects inactive
+     * users and tokens that were revoked, logged out or issued before a password change.
      */
-    async validateUserById(userId: string): Promise<IUser | null> {
+    async validateUserById(
+        userId: string,
+        token: { jti?: string; iat?: number },
+    ): Promise<IUser | null> {
         const user = await this.usersService.findById(userId);
         if (!user || !user.isActive) {
             return null;
         }
-        const revokedAt = await this.cacheService.get<number>(`auth:user:revoked:${userId}`);
-        if (revokedAt !== null && revokedAt !== undefined) {
-            return null;
-        }
-        return user;
+        const revoked = await this.tokenRevocation.isAccessTokenRevoked(
+            { id: userId, jti: token.jti, iat: token.iat },
+            user.passwordChangedAt,
+        );
+        return revoked ? null : user;
     }
 
     /**
-     * Refresh access token using refresh token
-     * @param refreshTokenDto - Refresh token data
-     * @returns New access token and refresh token
+     * Rotate a refresh token. Reusing an already rotated token revokes its whole family
+     * (a stolen copy stops working too); sessions older than JWT_SESSION_MAX_AGE end.
      */
     async refreshToken(refreshTokenDto: RefreshtokenDto): Promise<{ accessToken: string; refreshToken: string }> {
         const { refreshToken } = refreshTokenDto;
 
         try {
             const payload = this.jwtService.verify(refreshToken, {
-                secret: this.configService.get<string>('jwt.refreshSecret'),
-            }) as { id?: string; jti?: string };
+                secret: jwtSecret(this.configService, 'refresh'),
+                ...jwtVerifyOptions(this.configService, 'refresh'),
+            }) as RefreshPayload;
 
-            if (payload.jti && (await this.isRefreshTokenRevoked(payload.jti))) {
+            if (!payload.id || !payload.jti || !payload.fam || !payload.authTime) {
                 throw new UnauthorizedException('Invalid refresh token');
             }
 
-            const user = await this.usersService.findById(payload.id!);
+            if (await this.tokenRevocation.isFamilyRevoked(payload.fam)) {
+                throw new UnauthorizedException('Invalid refresh token');
+            }
+
+            if (await this.tokenRevocation.isTokenRevoked('refresh', payload.jti)) {
+                await this.tokenRevocation.revokeFamily(
+                    payload.fam,
+                    this.tokenRevocation.sessionMaxAgeSeconds,
+                );
+                throw new UnauthorizedException('Invalid refresh token');
+            }
+
+            const nowSeconds = Math.floor(Date.now() / 1000);
+            if (nowSeconds - payload.authTime > this.tokenRevocation.sessionMaxAgeSeconds) {
+                throw new UnauthorizedException('Session expired, please sign in again');
+            }
+
+            const user = await this.usersService.findById(payload.id);
             if (!user || !user.isActive) {
                 throw new UnauthorizedException('Invalid refresh token');
             }
 
-            const revokedAt = await this.cacheService.get<number>(`auth:user:revoked:${payload.id!}`);
-            if (revokedAt !== null && revokedAt !== undefined) {
+            if (
+                issuedBefore(payload.iat, user.passwordChangedAt) ||
+                (await this.tokenRevocation.isRevokedForUser(payload.id, payload.iat))
+            ) {
                 throw new UnauthorizedException('Invalid refresh token');
             }
 
-            if (payload.jti) {
-                await this.revokeRefreshToken(
-                    payload.jti,
-                    this.configService.get<string>('jwt.refreshExpirationTime') ??
-                        '7d',
-                );
-            }
+            await this.tokenRevocation.revokeToken(
+                'refresh',
+                payload.jti,
+                remainingSeconds(payload.exp),
+            );
 
-            return await this.generateTokens(user);
+            return await this.generateTokens(user, {
+                familyId: payload.fam,
+                authTime: payload.authTime,
+            });
         } catch (error) {
             if (
                 error instanceof UnauthorizedException ||
-                error instanceof NotFoundException
+                error instanceof ServiceUnavailableException
             ) {
                 throw error;
             }
@@ -352,113 +365,112 @@ export class AuthService {
     }
 
     /**
-     * Create a password reset token for the user.
-     * Returns null when the email is unknown (avoids account enumeration).
-     * @param email - User email to create reset token for
-     * @returns The reset token, or null if no user exists
+     * Ends the current session: revokes the access token and, when given, the refresh
+     * token's whole family. `allDevices` ends every session of the user.
      */
-    async createPasswordResetToken(email: string): Promise<string | null> {
-        const user = await this.usersService.findByEmail(email);
-        if (!user) {
-            return null;
+    async logout(
+        userId: string,
+        accessToken: string | undefined,
+        dto: LogoutDto,
+    ): Promise<{ message: string }> {
+        const access = accessToken
+            ? (this.jwtService.decode(accessToken) as { jti?: string; exp?: number } | null)
+            : null;
+        if (access?.jti) {
+            await this.tokenRevocation.revokeToken('access', access.jti, remainingSeconds(access.exp));
         }
 
-        const resetToken = randomBytes(32).toString('hex');
+        if (dto.refreshToken) {
+            let refresh: RefreshPayload | null = null;
+            try {
+                refresh = this.jwtService.verify(dto.refreshToken, {
+                    secret: jwtSecret(this.configService, 'refresh'),
+                    ...jwtVerifyOptions(this.configService, 'refresh'),
+                }) as RefreshPayload;
+            } catch {
+                refresh = null;
+            }
+            if (refresh?.id === userId) {
+                if (refresh.jti) {
+                    await this.tokenRevocation.revokeToken('refresh', refresh.jti, remainingSeconds(refresh.exp));
+                }
+                if (refresh.fam) {
+                    await this.tokenRevocation.revokeFamily(refresh.fam, this.tokenRevocation.sessionMaxAgeSeconds);
+                }
+            }
+        }
 
-        // Store the token with the user and set expiration (e.g., 1 hour from now)
-        const resetTokenExpiry = new Date(Date.now() + 3600000); // 1 hour
+        if (dto.allDevices) {
+            await this.tokenRevocation.revokeAllSessions(userId);
+        }
 
-        // Update user with reset token info
-        await this.usersService.updateResetToken(user.id, {
-            passwordResetToken: resetToken,
-            passwordResetExpires: resetTokenExpiry
-        });
-
-        // Return the original (unhashed) token to be sent to the user
-        return resetToken;
+        return { message: 'Logged out' };
     }
 
     /**
-     * Reset user password using the reset token
-     * @param resetPasswordDto - Data for resetting the password
-     * @returns True if password reset was successful
+     * Starts a password reset. Does nothing visible for unknown emails; callers should
+     * not await it, so the response time is the same either way.
+     */
+    async requestPasswordReset(email: string): Promise<void> {
+        const user = await this.usersService.findByEmail(email);
+        if (!user) {
+            return;
+        }
+
+        const token = generateToken();
+        await this.usersService.updateResetToken(user.id, {
+            passwordResetToken: hashToken(token),
+            passwordResetExpires: new Date(Date.now() + PASSWORD_RESET_TTL_MS),
+        });
+        await this.emailService.sendPasswordReset(user.email, token);
+    }
+
+    /**
+     * Reset user password using the reset token. Single use.
      */
     async resetPassword(resetPasswordDto: ResetPasswordDto): Promise<boolean> {
         const { token, password, confirmPassword } = resetPasswordDto;
 
-        // Check if passwords match
         if (password !== confirmPassword) {
             throw new BadRequestException('Passwords do not match');
         }
 
-        const user = await this.usersService.findByPasswordToken(token);
-        if (!user) {
-            throw new NotFoundException('User not found');
-        }
-
-        // Check if user has a valid reset token
-        if (!user.passwordResetToken || !user.passwordResetExpires) {
+        const userId = await this.usersService.consumePasswordResetToken(hashToken(token));
+        if (!userId) {
             throw new BadRequestException('Invalid or expired reset token');
         }
 
-        // Check if token is expired
-        if (new Date() > new Date(user.passwordResetExpires)) {
-            throw new BadRequestException('Reset token has expired');
-        }
-
-        // Verify the token
-        const isTokenValid = token === user.passwordResetToken;
-        if (!isTokenValid) {
-            throw new BadRequestException('Invalid reset token');
-        }
-
-        // Update the user's password and clear the reset token
-        await this.usersService.updatePassword(user.id!, {
-            password: password,
-            passwordResetToken: undefined,
-            passwordResetExpires: undefined,
-        });
-
+        await this.usersService.updatePassword(userId, password);
         return true;
     }
 
     /**
-     * Send password reset token via email
-     * @param email - User email to send reset token to
-     * @param token - The reset token to send
-     * @returns The reset token sent to the user
+     * Change password for logged-in user. Every other session ends; the caller gets
+     * fresh tokens so it stays signed in.
      */
-    async sendResetTokenEmail(email: string, token: string) {
-        await this.emailService.sendPasswordReset(email, token);
-        return token;
-    }
-
-    /**
-     * Change password for logged-in user
-     * @param userId - ID of the logged-in user
-     * @param changePasswordDto - Current and new password data
-     * @returns Success message
-     */
-    async changePassword(userId: string, changePasswordDto: ChangePasswordDto): Promise<{ message: string }> {
+    async changePassword(userId: string, changePasswordDto: ChangePasswordDto): Promise<{
+        message: string;
+        accessToken: string;
+        refreshToken: string;
+    }> {
         const { currentPassword, newPassword, confirmNewPassword } = changePasswordDto;
 
-        // Check if new passwords match
         if (newPassword !== confirmNewPassword) {
             throw new BadRequestException('New password and confirmation do not match');
         }
 
-        // Check if new password is different from current
         if (currentPassword === newPassword) {
             throw new BadRequestException('New password must be different from the current password');
         }
 
-        // Find the user
+        const lockKey = `change-password:${userId}`;
+        await this.loginAttempts.assertNotLocked(lockKey);
+
         const user = await this.usersService.findById(userId, true);
         if (!user) {
             throw new NotFoundException('User not found');
         }
 
-        // Verify current password
         if (!user.password) {
             throw new BadRequestException(
                 'This account uses social login and has no local password',
@@ -466,17 +478,15 @@ export class AuthService {
         }
         const isCurrentPasswordValid = await verifyPassword(currentPassword, user.password);
         if (!isCurrentPasswordValid) {
+            await this.loginAttempts.recordFailure(lockKey);
             throw new BadRequestException('Current password is incorrect');
         }
+        await this.loginAttempts.reset(lockKey);
 
-        // Update password
-        await this.usersService.updatePassword(userId, {
-            password: newPassword,
-            passwordResetToken: undefined,
-            passwordResetExpires: undefined,
-        });
+        await this.usersService.updatePassword(userId, newPassword);
+        const tokens = await this.generateTokens(user);
 
-        return { message: 'Password changed successfully' };
+        return { message: 'Password changed successfully', ...tokens };
     }
 
     /**
@@ -1074,20 +1084,24 @@ export class AuthService {
     }
 
     /**
-     * Link a social/AD provider to an existing local account only when the
-     * email is already verified (isActive). Prevents pre-registration takeover.
+     * Link a social/AD provider to an existing account with the same email only
+     * when both sides prove ownership of it: the provider says it confirmed the
+     * address, and the local account has a verified email. Otherwise an attacker
+     * could pre-register the victim's email (or sign in with a provider that
+     * does not verify emails) and end up sharing the victim's account.
      */
     private async linkProviderToVerifiedEmail(
         email: string,
         patch: UpdateUserDto,
+        providerEmailVerified: boolean,
     ): Promise<IUser | null> {
         const byEmail = await this.usersService.findByEmail(email);
         if (!byEmail) {
             return null;
         }
-        if (!byEmail.isActive) {
+        if (!providerEmailVerified || !byEmail.emailVerified) {
             throw new ConflictException(
-                'An account with this email already exists. Verify your email or sign in before linking a provider.',
+                'An account with this email already exists. Sign in with the method you used before; providers can only be linked when both sides have a verified email.',
             );
         }
         return this.usersService.updateAndAwaitUser(byEmail.id!, patch);
@@ -1106,7 +1120,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             googleId: profile.googleId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1122,6 +1138,7 @@ export class AuthService {
             username,
             googleId: profile.googleId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1139,7 +1156,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             facebookId: profile.facebookId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1155,6 +1174,7 @@ export class AuthService {
             username,
             facebookId: profile.facebookId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1172,7 +1192,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             twitterId: profile.twitterId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1188,6 +1210,7 @@ export class AuthService {
             username,
             twitterId: profile.twitterId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1205,7 +1228,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             githubId: profile.githubId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1221,6 +1246,7 @@ export class AuthService {
             username,
             githubId: profile.githubId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1238,7 +1264,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             figmaId: profile.figmaId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1254,6 +1282,7 @@ export class AuthService {
             username,
             figmaId: profile.figmaId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1273,7 +1302,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             linkedinId: profile.linkedinId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1289,6 +1320,7 @@ export class AuthService {
             username,
             linkedinId: profile.linkedinId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1306,7 +1338,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             slackId: profile.slackId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1322,6 +1356,7 @@ export class AuthService {
             username,
             slackId: profile.slackId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1341,7 +1376,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             atlassianId: profile.atlassianId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1357,6 +1394,7 @@ export class AuthService {
             username,
             atlassianId: profile.atlassianId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1374,7 +1412,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             gitlabId: profile.gitlabId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1390,6 +1430,7 @@ export class AuthService {
             username,
             gitlabId: profile.gitlabId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1409,7 +1450,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             bitbucketId: profile.bitbucketId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1425,6 +1468,7 @@ export class AuthService {
             username,
             bitbucketId: profile.bitbucketId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1442,7 +1486,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             discordId: profile.discordId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1458,6 +1504,7 @@ export class AuthService {
             username,
             discordId: profile.discordId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1475,7 +1522,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             twitchId: profile.twitchId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1491,6 +1540,7 @@ export class AuthService {
             username,
             twitchId: profile.twitchId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1508,7 +1558,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             amazonId: profile.amazonId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1524,6 +1576,7 @@ export class AuthService {
             username,
             amazonId: profile.amazonId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1542,7 +1595,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             patreonId: profile.patreonId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1558,6 +1613,7 @@ export class AuthService {
             username,
             patreonId: profile.patreonId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1575,7 +1631,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             dropboxId: profile.dropboxId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1591,6 +1649,7 @@ export class AuthService {
             username,
             dropboxId: profile.dropboxId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1652,6 +1711,7 @@ export class AuthService {
         const linkedAd = await this.linkProviderToVerifiedEmail(
             profile.email,
             adLinkPatch,
+            profile.emailVerified === true,
         );
         if (linkedAd) {
             return linkedAd;
@@ -1668,6 +1728,7 @@ export class AuthService {
             username,
             activeDirectoryId: profile.activeDirectoryId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...resolvedRoles],
         });
     }
@@ -1699,6 +1760,7 @@ export class AuthService {
             username,
             metamaskId: profile.metamaskId,
             isActive: true,
+            emailVerified: false,
             roles: [...defaultRoles],
         });
     }
@@ -1716,7 +1778,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             steamId: profile.steamId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1732,6 +1796,7 @@ export class AuthService {
             username,
             steamId: profile.steamId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1749,7 +1814,9 @@ export class AuthService {
 
         const linked = await this.linkProviderToVerifiedEmail(profile.email, {
             appleId: profile.appleId,
-        });
+        },
+            profile.emailVerified === true,
+        );
         if (linked) {
             return linked;
         }
@@ -1765,6 +1832,7 @@ export class AuthService {
             username,
             appleId: profile.appleId,
             isActive: true,
+            emailVerified: profile.emailVerified === true,
             roles: [...defaultRoles],
         });
     }
@@ -1794,26 +1862,38 @@ export class AuthService {
      * @param user - User to generate tokens for
      * @returns Access token and refresh token
      */
-    private async generateTokens(user: IUser): Promise<{ accessToken: string; refreshToken: string }> {
+    private async generateTokens(
+        user: IUser,
+        session?: { familyId: string; authTime: number },
+    ): Promise<{ accessToken: string; refreshToken: string }> {
         const payload = { id: user.id, email: user.email, roles: user.roles };
         const jitterSeconds = this.configService.get<number>('jwt.jitterSeconds') ?? 0;
-        const refreshJti = randomUUID();
 
-        const accessToken = this.jwtService.sign(payload, {
-            secret: this.configService.get<string>('jwt.secret'),
-            expiresIn: withJitter(
-                this.configService.get<string>('jwt.expirationTime') ?? '1h',
-                jitterSeconds,
-            ),
-        });
+        const accessToken = this.jwtService.sign(
+            { ...payload, jti: randomUUID() },
+            {
+                secret: jwtSecret(this.configService, 'access'),
+                expiresIn: withJitter(
+                    this.configService.get<string>('jwt.expirationTime') ?? '1h',
+                    jitterSeconds,
+                ),
+                ...jwtSignOptions(this.configService, 'access'),
+            },
+        );
 
         const refreshExpiresIn =
             this.configService.get<string>('jwt.refreshExpirationTime') ?? '7d';
         const refreshToken = this.jwtService.sign(
-            { ...payload, jti: refreshJti },
             {
-                secret: this.configService.get<string>('jwt.refreshSecret'),
+                ...payload,
+                jti: randomUUID(),
+                fam: session?.familyId ?? randomUUID(),
+                authTime: session?.authTime ?? Math.floor(Date.now() / 1000),
+            },
+            {
+                secret: jwtSecret(this.configService, 'refresh'),
                 expiresIn: withJitter(refreshExpiresIn, jitterSeconds),
+                ...jwtSignOptions(this.configService, 'refresh'),
             },
         );
 
@@ -1821,46 +1901,6 @@ export class AuthService {
             accessToken,
             refreshToken,
         };
-    }
-
-    private refreshRevokeKey(jti: string): string {
-        return `auth:refresh:revoke:${jti}`;
-    }
-
-    private async revokeRefreshToken(
-        jti: string,
-        expiresIn: string,
-    ): Promise<void> {
-        const ttlSeconds = this.parseExpiresInToSeconds(expiresIn);
-        await this.cacheService.set(this.refreshRevokeKey(jti), true, ttlSeconds);
-    }
-
-    private async isRefreshTokenRevoked(jti: string): Promise<boolean> {
-        const revoked = await this.cacheService.get<boolean>(
-            this.refreshRevokeKey(jti),
-        );
-        return revoked === true;
-    }
-
-    private parseExpiresInToSeconds(expiresIn: string): number {
-        const match = /^(\d+)([smhd])$/i.exec(expiresIn.trim());
-        if (!match) {
-            return 7 * 24 * 60 * 60;
-        }
-        const value = parseInt(match[1], 10);
-        switch (match[2].toLowerCase()) {
-            case 's':
-                return value;
-            case 'm':
-                return value * 60;
-            case 'h':
-                return value * 60 * 60;
-            case 'd':
-                return value * 24 * 60 * 60;
-            /* istanbul ignore next -- regex only matches smhd */
-            default:
-                return 7 * 24 * 60 * 60;
-        }
     }
 
     /**

@@ -1,4 +1,5 @@
 import { Resolver, Query, Args, Mutation, Int } from '@nestjs/graphql';
+import { normalizeSearchQuery } from '@common/database/like.util';
 import { UseGuards } from '@nestjs/common';
 import { UserModel, UsersPageModel, OperationResultModel } from '../models/users.model';
 import { UsersService } from '../users.service';
@@ -24,7 +25,7 @@ export class UsersResolver {
         @Args('q', { nullable: true }) q?: string,
         @Args('isActive', { nullable: true }) isActive?: boolean,
     ): Promise<UsersPageModel> {
-        return this.usersService.search({ cursor, limit, q, isActive });
+        return this.usersService.search({ cursor, limit, q: normalizeSearchQuery(q), isActive });
     }
 
     @Query(() => UserModel, { nullable: true })

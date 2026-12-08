@@ -1,3 +1,4 @@
+import { normalizeSearchQuery } from '@common/database/like.util';
 import {
     Body,
     Controller,
@@ -102,7 +103,7 @@ export class UsersController {
     @ApiQuery({ name: 'q', required: false, type: String })
     @ApiQuery({ name: 'isActive', required: false, type: Boolean })
     @ApiResponse({ status: 200, description: 'Users page with nextCursor' })
-    @ApiResponse({ status: 400, description: 'Invalid cursor' })
+    @ApiResponse({ status: 400, description: 'Invalid cursor, or q longer than 100 characters' })
     @ApiResponse({ status: 401, description: 'Unauthorized - JWT token is missing or invalid.' })
     @ApiResponse({ status: 403, description: 'Forbidden - Insufficient permissions, requires super role.' })
     async search(
@@ -122,7 +123,7 @@ export class UsersController {
         const page = await this.usersService.search({
             cursor,
             limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
-            q,
+            q: normalizeSearchQuery(q),
             isActive: parsedIsActive,
         });
 

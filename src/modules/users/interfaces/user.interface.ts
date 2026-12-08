@@ -29,10 +29,16 @@ export interface IUser {
     dropboxId?: string | null;
     metamaskId?: string | null;
     activeDirectoryId?: string | null;
-    passwordResetToken?: string;
-    passwordResetExpires?: Date;
-    emailVerificationToken?: string;
-    emailVerificationExpires?: Date;
+    /** sha256 of the emailed token, never the token itself */
+    passwordResetToken?: string | null;
+    passwordResetExpires?: Date | null;
+    /** sha256 of the emailed token, never the token itself */
+    emailVerificationToken?: string | null;
+    emailVerificationExpires?: Date | null;
+    /** Tokens issued before this instant are rejected */
+    passwordChangedAt?: Date | null;
+    /** True once the email was confirmed (link or a provider that verifies emails) */
+    emailVerified?: boolean;
     /** Set by Postgres CreateDateColumn / Mongo timestamps */
     createdAt?: Date;
 }

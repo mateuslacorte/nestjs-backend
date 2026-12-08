@@ -15,6 +15,10 @@ module.exports = {
     },
   },
   collectCoverageFrom: [
+    'src/common/auth/**/*.ts',
+    '!src/common/auth/**/*.spec.ts',
+    'src/common/database/**/*.ts',
+    '!src/common/database/**/*.spec.ts',
     'src/common/file-upload/**/*.ts',
     '!src/common/file-upload/**/*.spec.ts',
     '!src/common/file-upload/**/*.interface.ts',

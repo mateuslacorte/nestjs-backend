@@ -70,6 +70,11 @@ import { UserUpdatedHandler } from '../../src/modules/users/events/handlers/user
 import { UserDeletedHandler } from '../../src/modules/users/events/handlers/user-deleted.handler';
 
 import { CacheService } from '../../src/common/cache/cache.service';
+import { BulkheadService } from '../../src/common/bulkhead/bulkhead.service';
+import { OutboxService } from '../../src/common/outbox/outbox.service';
+import { TokenRevocationService } from '../../src/common/auth/token-revocation.service';
+import { LoginAttemptService } from '../../src/modules/auth/services/login-attempt.service';
+import securityConfig from '../../src/config/security.config';
 import { OperationStatusService } from '../../src/common/operations/operation-status.service';
 import { AuditInterceptor } from '../../src/common/audit/audit.interceptor';
 import { AuditService } from '../../src/common/audit/audit.service';
@@ -130,6 +135,17 @@ function createMockRedis() {
       store.set(key, value);
       return Promise.resolve('OK');
     }),
+    getdel: jest.fn((key: string) => {
+      const value = store.get(key) ?? null;
+      store.delete(key);
+      return Promise.resolve(value);
+    }),
+    incr: jest.fn((key: string) => {
+      const next = Number(store.get(key) ?? 0) + 1;
+      store.set(key, String(next));
+      return Promise.resolve(next);
+    }),
+    expire: jest.fn().mockResolvedValue(1),
     del: jest.fn((...keys: string[]) => {
       for (const k of keys) store.delete(k);
       return Promise.resolve(keys.length);
@@ -246,7 +262,7 @@ export async function createTestApp(
       ConfigModule.forRoot({
         isGlobal: true,
         ignoreEnvFile: true,
-        load: [jwtConfig, appConfig, redisConfig, argon2Config],
+        load: [jwtConfig, appConfig, redisConfig, argon2Config, securityConfig],
       }),
       PassportModule.register({ defaultStrategy: 'jwt' }),
       JwtModule.register({
@@ -297,6 +313,10 @@ export async function createTestApp(
 
       { provide: 'REDIS_CLIENT', useValue: redisClient },
       CacheService,
+      TokenRevocationService,
+      LoginAttemptService,
+      BulkheadService,
+      { provide: OutboxService, useValue: { publish: jest.fn().mockResolvedValue(undefined), publishMongo: jest.fn().mockResolvedValue(undefined) } },
 
       UsersService,
       UserMongoRepository,

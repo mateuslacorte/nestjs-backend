@@ -1,6 +1,6 @@
 import { IsEmail, IsNotEmpty, IsString } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
-import { StrongPassword } from '../decorators/strongpassword.decorator';
+import { PasswordPolicy } from '../decorators/password-policy.decorator';
 
 export class RegisterDto {
     @ApiProperty({ example: 'Jane', description: 'User first name' })
@@ -27,7 +27,7 @@ export class RegisterDto {
         example: 'Str0ng!P@ssword',
         description: 'Password (uppercase, lowercase, number, and special character)',
     })
-    @StrongPassword({ message: 'Invalid password format' })
+    @PasswordPolicy()
     @IsNotEmpty({ message: 'Password is required' })
     password!: string;
 

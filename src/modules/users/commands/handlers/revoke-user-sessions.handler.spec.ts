@@ -1,32 +1,30 @@
 import { RevokeUserSessionsHandler } from './revoke-user-sessions.handler';
 import { RevokeUserSessionsCommand } from '../revoke-user-sessions.command';
+import { TokenRevocationService } from '@common/auth/token-revocation.service';
 
 describe('RevokeUserSessionsHandler', () => {
   let handler: RevokeUserSessionsHandler;
-  let cacheService: { set: jest.Mock };
+  let tokenRevocation: { revokeAllSessions: jest.Mock };
 
   beforeEach(() => {
-    cacheService = { set: jest.fn().mockResolvedValue(undefined) };
-    handler = new RevokeUserSessionsHandler(cacheService as any);
+    tokenRevocation = { revokeAllSessions: jest.fn().mockResolvedValue(undefined) };
+    handler = new RevokeUserSessionsHandler(tokenRevocation as unknown as TokenRevocationService);
+    jest.spyOn(console, 'debug').mockImplementation(() => undefined);
   });
 
-  it('sets a user-level revocation key in the cache', async () => {
-    const command = new RevokeUserSessionsCommand('user-1', 'op-1');
+  afterEach(() => jest.restoreAllMocks());
 
-    await handler.execute(command);
+  it('revokes every session of the user, tokens and sockets', async () => {
+    await handler.execute(new RevokeUserSessionsCommand('user-1', 'op-1'));
 
-    expect(cacheService.set).toHaveBeenCalledTimes(1);
-    expect(cacheService.set).toHaveBeenCalledWith(
-      'auth:user:revoked:user-1',
-      expect.any(Number),
-      7 * 24 * 60 * 60,
-    );
+    expect(tokenRevocation.revokeAllSessions).toHaveBeenCalledWith('user-1');
   });
 
-  it('propagates errors from cacheService', async () => {
-    cacheService.set.mockRejectedValue(new Error('Redis down'));
-    const command = new RevokeUserSessionsCommand('user-1', 'op-1');
+  it('propagates errors from the revocation store', async () => {
+    tokenRevocation.revokeAllSessions.mockRejectedValue(new Error('Redis down'));
 
-    await expect(handler.execute(command)).rejects.toThrow('Redis down');
+    await expect(
+      handler.execute(new RevokeUserSessionsCommand('user-1', 'op-1')),
+    ).rejects.toThrow('Redis down');
   });
 });

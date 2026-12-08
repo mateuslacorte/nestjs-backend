@@ -39,6 +39,21 @@ export class EmailService {
   }
 
   /**
+   * Tells the owner of an existing account that someone tried to register with
+   * their email. Lets registration answer the same way for new and existing emails.
+   */
+  async sendAccountExists(email: string): Promise<void> {
+    await this.mailerService.sendMail({
+      to: email,
+      subject: 'Registration attempt on your account',
+      template: 'account-exists',
+      context: {
+        subject: 'Registration attempt on your account',
+      },
+    });
+  }
+
+  /**
    * Send a password reset email to the user (Pug template).
    */
   async sendPasswordReset(email: string, token: string): Promise<void> {

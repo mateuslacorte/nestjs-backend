@@ -8,6 +8,13 @@ import { BulkheadService } from '@common/bulkhead/bulkhead.service';
 import { BulkheadRejectedException } from '@common/bulkhead/bulkhead-rejected.exception';
 import { CacheService } from '@common/cache/cache.service';
 import { OutboxService } from '@common/outbox/outbox.service';
+import { TokenRevocationService } from '@common/auth/token-revocation.service';
+
+const HASHED = '$argon2id$hashed-new';
+jest.mock('@common/crypto/password.util', () => ({
+  hashPassword: jest.fn(async () => '$argon2id$hashed-new'),
+  isPasswordHashed: jest.fn((v: string) => v.startsWith('$argon2')),
+}));
 
 type MockPostgresRepo = {
   create: jest.Mock;
@@ -34,8 +41,8 @@ type MockPostgresRepo = {
   findByMetamaskId: jest.Mock;
   findByActiveDirectoryId: jest.Mock;
   findByAppleId: jest.Mock;
-  findByEmailVerificationToken: jest.Mock;
-  findByPasswordToken: jest.Mock;
+  consumeEmailVerificationToken: jest.Mock;
+  consumePasswordResetToken: jest.Mock;
   update: jest.Mock;
   remove: jest.Mock;
 };
@@ -61,6 +68,7 @@ describe('UsersService', () => {
   let bulkhead: { execute: jest.Mock; getStats: jest.Mock };
   let cache: { delPattern: jest.Mock };
   let outbox: { publish: jest.Mock };
+  let tokenRevocation: { publishSessionsRevoked: jest.Mock };
   let service: UsersService;
   let warnSpy: jest.SpyInstance;
   let logSpy: jest.SpyInstance;
@@ -77,6 +85,7 @@ describe('UsersService', () => {
     };
     cache = { delPattern: jest.fn().mockResolvedValue(undefined) };
     outbox = { publish: jest.fn().mockResolvedValue(undefined) };
+    tokenRevocation = { publishSessionsRevoked: jest.fn().mockResolvedValue(undefined) };
 
     postgresRepo = {
       create: jest.fn(),
@@ -103,8 +112,8 @@ describe('UsersService', () => {
       findByMetamaskId: jest.fn(),
       findByActiveDirectoryId: jest.fn(),
       findByAppleId: jest.fn(),
-      findByEmailVerificationToken: jest.fn(),
-      findByPasswordToken: jest.fn(),
+      consumeEmailVerificationToken: jest.fn(),
+      consumePasswordResetToken: jest.fn(),
       update: jest.fn(),
       remove: jest.fn(),
     };
@@ -116,6 +125,7 @@ describe('UsersService', () => {
       bulkhead as unknown as BulkheadService,
       cache as unknown as CacheService,
       outbox as unknown as OutboxService,
+      tokenRevocation as unknown as TokenRevocationService,
     );
   });
 
@@ -344,27 +354,38 @@ describe('UsersService', () => {
     );
   });
 
-  describe('findByEmailVerificationToken', () => {
-    it('delegates to repository', async () => {
-      const user = createUser();
-      postgresRepo.findByEmailVerificationToken.mockResolvedValue(user);
+  describe('consumePasswordResetToken', () => {
+    it('delegates to the atomic repository method', async () => {
+      postgresRepo.consumePasswordResetToken.mockResolvedValue('user-1');
 
-      await expect(
-        service.findByEmailVerificationToken('tok'),
-      ).resolves.toBe(user);
-      expect(postgresRepo.findByEmailVerificationToken).toHaveBeenCalledWith(
-        'tok',
-      );
+      await expect(service.consumePasswordResetToken('hash')).resolves.toBe('user-1');
+      expect(postgresRepo.consumePasswordResetToken).toHaveBeenCalledWith('hash');
     });
   });
 
-  describe('findByPasswordToken', () => {
-    it('delegates to repository', async () => {
-      const user = createUser();
-      postgresRepo.findByPasswordToken.mockResolvedValue(user);
+  describe('activateWithVerificationToken', () => {
+    it('activates in Postgres, then syncs MongoDB and clears the cache', async () => {
+      postgresRepo.consumeEmailVerificationToken.mockResolvedValue('user-1');
+      commandBus.execute.mockResolvedValue(createUser());
 
-      await expect(service.findByPasswordToken('reset')).resolves.toBe(user);
-      expect(postgresRepo.findByPasswordToken).toHaveBeenCalledWith('reset');
+      await expect(service.activateWithVerificationToken('hash')).resolves.toBe('user-1');
+
+      const command = commandBus.execute.mock.calls[0][0] as { id: string; dto: Record<string, unknown> };
+      expect(command.id).toBe('user-1');
+      expect(command.dto).toEqual({
+        isActive: true,
+        emailVerified: true,
+        emailVerificationToken: null,
+        emailVerificationExpires: null,
+      });
+      expect(cache.delPattern).toHaveBeenCalledWith('swr:*:users:findById:user-1');
+    });
+
+    it('returns null without side effects for an unknown or used token', async () => {
+      postgresRepo.consumeEmailVerificationToken.mockResolvedValue(null);
+
+      await expect(service.activateWithVerificationToken('hash')).resolves.toBeNull();
+      expect(commandBus.execute).not.toHaveBeenCalled();
     });
   });
 
@@ -451,18 +472,27 @@ describe('UsersService', () => {
   });
 
   describe('updatePassword', () => {
-    it('updates password, clears SWR cache, and publishes outbox entry', async () => {
-      const passwordData = {
-        password: 'hashed',
-        passwordResetToken: undefined,
-        passwordResetExpires: undefined,
-      };
+    it('hashes once, updates both models, records the change and ends other sessions', async () => {
       postgresRepo.update.mockResolvedValue(createUser());
+      commandBus.execute.mockResolvedValue(createUser());
 
-      await service.updatePassword('user-1', passwordData);
+      await service.updatePassword('user-1', 'N3w!Passw0rd');
 
-      expect(postgresRepo.update).toHaveBeenCalledWith('user-1', passwordData, false);
+      expect(postgresRepo.update).toHaveBeenCalledWith(
+        'user-1',
+        {
+          password: HASHED,
+          passwordChangedAt: expect.any(Date),
+          passwordResetToken: null,
+          passwordResetExpires: null,
+        },
+        false,
+      );
+      const pgChangedAt = postgresRepo.update.mock.calls[0][1].passwordChangedAt;
+      const command = commandBus.execute.mock.calls[0][0] as { dto: Record<string, unknown> };
+      expect(command.dto).toEqual({ password: HASHED, passwordChangedAt: pgChangedAt });
       expect(cache.delPattern).toHaveBeenCalledWith('swr:*:users:findById:user-1');
+      expect(tokenRevocation.publishSessionsRevoked).toHaveBeenCalledWith('user-1');
       expect(outbox.publish).toHaveBeenCalledWith(expect.objectContaining({
         aggregateType: 'User',
         aggregateId: 'user-1',
@@ -472,6 +502,15 @@ describe('UsersService', () => {
           message: expect.objectContaining({ event: 'user.password_changed', targetUserId: 'user-1' }),
         },
       }));
+    });
+
+    it('does not re-hash a value that is already an Argon2 hash', async () => {
+      postgresRepo.update.mockResolvedValue(createUser());
+      commandBus.execute.mockResolvedValue(createUser());
+
+      await service.updatePassword('user-1', '$argon2id$already');
+
+      expect(postgresRepo.update.mock.calls[0][1].password).toBe('$argon2id$already');
     });
   });
 

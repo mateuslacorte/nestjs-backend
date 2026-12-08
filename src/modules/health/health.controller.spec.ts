@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import { PATH_METADATA, METHOD_METADATA } from '@nestjs/common/constants';
 import { RequestMethod } from '@nestjs/common';
 import {
@@ -17,8 +18,11 @@ describe('HealthController', () => {
   let mongo: { isHealthy: jest.Mock };
   let redis: { isHealthy: jest.Mock };
   let controller: HealthController;
+  let environment: string;
 
   beforeEach(() => {
+    environment = 'development';
+    delete process.env.HEALTH_DETAILED;
     health = { check: jest.fn() };
     postgres = { isHealthy: jest.fn().mockResolvedValue({ postgres: { status: 'up' } }) };
     mongo = { isHealthy: jest.fn().mockResolvedValue({ mongo: { status: 'up' } }) };
@@ -29,6 +33,7 @@ describe('HealthController', () => {
       postgres as unknown as PostgresPoolHealthIndicator,
       mongo as unknown as MongoPoolHealthIndicator,
       redis as unknown as RedisHealthIndicator,
+      { get: jest.fn(() => environment) } as unknown as ConfigService,
     );
   });
 
@@ -168,6 +173,46 @@ describe('HealthController', () => {
       expect(redis.isHealthy).not.toHaveBeenCalled();
       expect(postgres.isHealthy).not.toHaveBeenCalled();
       expect(mongo.isHealthy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('outside development', () => {
+    beforeEach(() => {
+      environment = 'production';
+    });
+
+    afterEach(() => {
+      delete process.env.HEALTH_DETAILED;
+    });
+
+    it('returns only the overall status', async () => {
+      health.check.mockResolvedValue({ status: 'ok', info: { postgres: { pool: { max: 10 } } }, error: {}, details: {} });
+
+      await expect(controller.check()).resolves.toEqual({ status: 'ok' });
+    });
+
+    it('hides dependency details on failure', async () => {
+      health.check.mockRejectedValue(new Error('postgres: connection refused at db.internal:5432'));
+
+      await expect(controller.readiness()).rejects.toMatchObject({
+        response: { status: 'error' },
+      });
+    });
+
+    it('returns full details when HEALTH_DETAILED is enabled', async () => {
+      process.env.HEALTH_DETAILED = '1';
+      const expected = { status: 'ok', info: {}, error: {}, details: {} };
+      health.check.mockResolvedValue(expected);
+
+      await expect(controller.readiness()).resolves.toEqual(expected);
+    });
+
+    it('treats a missing environment as development', async () => {
+      environment = '';
+      const expected = { status: 'ok', info: {}, error: {}, details: {} };
+      health.check.mockResolvedValue(expected);
+
+      await expect(controller.readiness()).resolves.toEqual(expected);
     });
   });
 

@@ -7,6 +7,7 @@ import {
 } from './abstract-websocket.gateway';
 import { AbstractWebsocketService } from './abstract-websocket.service';
 import { Role } from '@modules/auth/enums/role.enum';
+import { TokenRevocationService } from '@common/auth/token-revocation.service';
 import { UsersService } from '@modules/users/users.service';
 
 jest.mock('@config/cors-origins.util', () => ({
@@ -131,6 +132,7 @@ describe('AbstractWebsocketGateway', () => {
   let configService: ConfigService;
   let usersService: ReturnType<typeof createUsersService>;
   let gateway: TestGateway;
+  let tokenRevocation: { isAccessTokenRevoked: jest.Mock };
   let logSpy: jest.SpyInstance;
   let warnSpy: jest.SpyInstance;
   let errorSpy: jest.SpyInstance;
@@ -141,10 +143,12 @@ describe('AbstractWebsocketGateway', () => {
     websocketService = createService();
     configService = createConfigService();
     usersService = createUsersService();
+    tokenRevocation = { isAccessTokenRevoked: jest.fn().mockResolvedValue(false) };
     gateway = new TestGateway(
       websocketService as unknown as AbstractWebsocketService,
       configService,
       usersService as unknown as UsersService,
+      tokenRevocation as unknown as TokenRevocationService,
     );
 
     logSpy = jest.spyOn(console, 'log').mockImplementation();
@@ -210,6 +214,7 @@ describe('AbstractWebsocketGateway', () => {
         websocketService as unknown as AbstractWebsocketService,
         configService,
         usersService as unknown as UsersService,
+        tokenRevocation as unknown as TokenRevocationService,
       );
       logSpy = jest.spyOn(console, 'log').mockImplementation();
       warnSpy = jest.spyOn(console, 'warn').mockImplementation();
@@ -363,15 +368,14 @@ describe('AbstractWebsocketGateway', () => {
       );
     });
 
-    it('uses fallback jwt secret when jwt.secret is unset', async () => {
+    it('fails authentication instead of using a fallback when jwt.secret is unset', async () => {
       configService = createConfigService({ 'jwt.secret': undefined });
       gateway = new TestGateway(
         websocketService as unknown as AbstractWebsocketService,
         configService,
         usersService as unknown as UsersService,
+        tokenRevocation as unknown as TokenRevocationService,
       );
-      logSpy = jest.spyOn(console, 'log').mockImplementation();
-      warnSpy = jest.spyOn(console, 'warn').mockImplementation();
       errorSpy = jest.spyOn(console, 'error').mockImplementation();
 
       const { server } = createServer();
@@ -384,8 +388,50 @@ describe('AbstractWebsocketGateway', () => {
 
       await middleware(socket, next);
 
-      expect(next).toHaveBeenCalledWith();
-      expect(socket.userId).toBe('fallback-user');
+      expect(next).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Authentication failed' }),
+      );
+      expect(socket.userId).toBeUndefined();
+    });
+
+    it('rejects tokens whose session was revoked', async () => {
+      tokenRevocation.isAccessTokenRevoked.mockResolvedValue(true);
+      const middleware = installMiddleware();
+      const token = jwt.sign({ id: 'u1', jti: 'j1' }, 'test-secret');
+      const socket = createHandshakeSocket({ authToken: token });
+      const next = jest.fn();
+
+      await middleware(socket, next);
+
+      expect(tokenRevocation.isAccessTokenRevoked).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'u1', jti: 'j1' }),
+        undefined,
+      );
+      expect(next).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Session revoked' }),
+      );
+    });
+
+    it('rejects tokens with the wrong audience when one is configured', async () => {
+      configService = createConfigService({ 'jwt.issuer': 'iss', 'jwt.accessAudience': 'access' });
+      gateway = new TestGateway(
+        websocketService as unknown as AbstractWebsocketService,
+        configService,
+        usersService as unknown as UsersService,
+        tokenRevocation as unknown as TokenRevocationService,
+      );
+      errorSpy = jest.spyOn(console, 'error').mockImplementation();
+      const { server } = createServer();
+      gateway.afterInit(server);
+      const middleware = (server.use as jest.Mock).mock.calls[0][0] as CapturedMiddleware;
+      const refreshLike = jwt.sign({ id: 'u1' }, 'test-secret', { issuer: 'iss', audience: 'refresh' });
+      const next = jest.fn();
+
+      await middleware(createHandshakeSocket({ authToken: refreshLike }), next);
+
+      expect(next).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Authentication failed' }),
+      );
     });
 
     it('rejects with Authentication failed when jwt.verify throws', async () => {
@@ -507,6 +553,7 @@ describe('AbstractWebsocketGateway', () => {
         websocketService as unknown as AbstractWebsocketService,
         configService,
         usersService as unknown as UsersService,
+        tokenRevocation as unknown as TokenRevocationService,
       );
       jest.spyOn(console, 'log').mockImplementation();
       jest.spyOn(console, 'warn').mockImplementation();

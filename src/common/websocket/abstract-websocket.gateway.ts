@@ -11,6 +11,8 @@ import { Role } from '@modules/auth/enums/role.enum';
 import { isOriginAllowed } from '@config/cors-origins.util';
 import { UsersService } from '@modules/users/users.service';
 import * as jwt from 'jsonwebtoken';
+import { TokenRevocationService } from '@common/auth/token-revocation.service';
+import { jwtSecret, jwtVerifyOptions } from '@common/auth/jwt-options';
 
 export type WebsocketUser = {
     id: string;
@@ -35,6 +37,7 @@ export abstract class AbstractWebsocketGateway
         protected readonly websocketService: AbstractWebsocketService,
         protected readonly configService: ConfigService,
         protected readonly usersService: UsersService,
+        protected readonly tokenRevocation: TokenRevocationService,
     ) {}
 
     afterInit(server: Server): void {
@@ -68,12 +71,11 @@ export abstract class AbstractWebsocketGateway
                     return next(new Error('Authentication token required'));
                 }
 
-                const jwtSecret =
-                    this.configService.get<string>('jwt.secret') ||
-                    'fallback-secret-key';
-                const decoded = jwt.verify(token, jwtSecret) as {
-                    id?: string;
-                };
+                const decoded = jwt.verify(
+                    token,
+                    jwtSecret(this.configService, 'access'),
+                    jwtVerifyOptions(this.configService, 'access'),
+                ) as { id?: string; jti?: string; iat?: number };
 
                 if (!decoded?.id) {
                     console.warn(
@@ -88,6 +90,18 @@ export abstract class AbstractWebsocketGateway
                         `Connection rejected: User missing or inactive for ${socket.id}`,
                     );
                     return next(new Error('User not found or inactive'));
+                }
+
+                if (
+                    await this.tokenRevocation.isAccessTokenRevoked(
+                        { id: decoded.id, jti: decoded.jti, iat: decoded.iat },
+                        dbUser.passwordChangedAt,
+                    )
+                ) {
+                    console.warn(
+                        `Connection rejected: Session revoked for ${socket.id}`,
+                    );
+                    return next(new Error('Session revoked'));
                 }
 
                 const user: WebsocketUser = {

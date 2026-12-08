@@ -205,68 +205,18 @@ describe('CatchAllController', () => {
       );
     });
 
-    it('uses the first x-forwarded-for value when req.ip is missing (string)', async () => {
+    it('ignores X-Forwarded-For and X-Real-IP sent by the client', async () => {
       const req = createReq({
         originalUrl: '/probe',
-        headers: { 'x-forwarded-for': ' 9.9.9.9, 8.8.8.8 ' },
+        headers: { 'x-forwarded-for': '9.9.9.9', 'x-real-ip': '4.4.4.4' },
       });
       const reply = createReply();
 
       await controller.handleNotFound(req, reply as unknown as AppReply);
 
-      expect(securityService.registerInvalidRouteAttempt).toHaveBeenCalledWith(
-        '9.9.9.9',
-        '/probe',
-        undefined,
-      );
-    });
-
-    it('uses the first x-forwarded-for value when req.ip is missing (array)', async () => {
-      const req = createReq({
-        originalUrl: '/probe',
-        headers: { 'x-forwarded-for': ['2.2.2.2', '3.3.3.3'] },
-      });
-      const reply = createReply();
-
-      await controller.handleNotFound(req, reply as unknown as AppReply);
-
-      expect(securityService.registerInvalidRouteAttempt).toHaveBeenCalledWith(
-        '2.2.2.2',
-        '/probe',
-        undefined,
-      );
-    });
-
-    it('falls back to x-real-ip string', async () => {
-      const req = createReq({
-        originalUrl: '/probe',
-        headers: { 'x-real-ip': '4.4.4.4' },
-      });
-      const reply = createReply();
-
-      await controller.handleNotFound(req, reply as unknown as AppReply);
-
-      expect(securityService.registerInvalidRouteAttempt).toHaveBeenCalledWith(
-        '4.4.4.4',
-        '/probe',
-        undefined,
-      );
-    });
-
-    it('falls back to first x-real-ip when header is an array', async () => {
-      const req = createReq({
-        originalUrl: '/probe',
-        headers: { 'x-real-ip': ['5.5.5.5', '6.6.6.6'] },
-      });
-      const reply = createReply();
-
-      await controller.handleNotFound(req, reply as unknown as AppReply);
-
-      expect(securityService.registerInvalidRouteAttempt).toHaveBeenCalledWith(
-        '5.5.5.5',
-        '/probe',
-        undefined,
-      );
+      const [ip] = securityService.registerInvalidRouteAttempt.mock.calls[0];
+      expect(ip).not.toBe('9.9.9.9');
+      expect(ip).not.toBe('4.4.4.4');
     });
 
     it('falls back to req.ip', async () => {

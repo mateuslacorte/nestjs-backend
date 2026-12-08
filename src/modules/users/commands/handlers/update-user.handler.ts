@@ -15,7 +15,7 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand, IUs
   ) {}
 
   async execute(command: UpdateUserCommand): Promise<IUser> {
-    await this.opStatus.pending(command.operationId);
+    await this.opStatus.pending(command.operationId, command.actorId);
     try {
       const user = await this.mongoRepo.update(command.id, command.dto);
       console.debug(`User updated in Mongo: ${user.id}`);

@@ -63,6 +63,7 @@ describe('AtlassianStrategy', () => {
         data: {
           account_id: 'aa-bb-cc',
           email: 'mia@example.com',
+          email_verified: true,
           name: 'Mia Krystof',
         },
       });
@@ -83,6 +84,7 @@ describe('AtlassianStrategy', () => {
         email: 'mia@example.com',
         firstName: 'Mia',
         lastName: 'Krystof',
+        emailVerified: true,
       } satisfies AtlassianProfilePayload);
     });
 

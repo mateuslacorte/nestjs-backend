@@ -7,6 +7,8 @@ import axios from 'axios';
 export interface PatreonProfilePayload {
     patreonId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -16,6 +18,7 @@ interface PatreonIdentityResponse {
         id?: string;
         attributes?: {
             email?: string | null;
+            is_email_verified?: boolean;
             full_name?: string | null;
             first_name?: string | null;
             last_name?: string | null;
@@ -24,7 +27,7 @@ interface PatreonIdentityResponse {
 }
 
 const PATREON_IDENTITY_URL =
-    'https://www.patreon.com/api/oauth2/v2/identity?fields%5Buser%5D=full_name,first_name,last_name,email';
+    'https://www.patreon.com/api/oauth2/v2/identity?fields%5Buser%5D=full_name,first_name,last_name,email,is_email_verified';
 
 @Injectable()
 export class PatreonStrategy extends PassportStrategy(Strategy, 'patreon') {
@@ -87,6 +90,7 @@ export class PatreonStrategy extends PassportStrategy(Strategy, 'patreon') {
         return {
             patreonId: user.id,
             email,
+            emailVerified: attrs.is_email_verified === true,
             firstName,
             lastName,
         };

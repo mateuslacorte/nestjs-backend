@@ -10,6 +10,7 @@ import { AbstractWebsocketGateway } from './abstract-websocket.gateway';
 import { JwtAuthGuard } from '@modules/auth/guards/jwtauth.guard';
 import { RolesGuard } from '@modules/auth/guards/roles.guard';
 import { UsersService } from '@modules/users/users.service';
+import { TokenRevocationService } from '@common/auth/token-revocation.service';
 
 @NestWebSocketGateway({
     // CORS: CorsIoAdapter (Engine.IO) + Origin check in AbstractWebsocketGateway
@@ -21,8 +22,9 @@ export class WebsocketGateway extends AbstractWebsocketGateway {
         protected readonly websocketService: WebsocketService,
         protected readonly configService: ConfigService,
         protected readonly usersService: UsersService,
+        protected readonly tokenRevocation: TokenRevocationService,
     ) {
-        super(websocketService, configService, usersService);
+        super(websocketService, configService, usersService, tokenRevocation);
     }
 
     afterInit(server: Server): void {

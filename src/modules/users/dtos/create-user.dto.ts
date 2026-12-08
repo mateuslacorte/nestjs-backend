@@ -1,5 +1,5 @@
 import { IsEmail, IsNotEmpty, IsString, IsBoolean, IsOptional, IsArray, IsEnum, ValidateIf } from 'class-validator';
-import { StrongPassword } from '../../auth/decorators/strongpassword.decorator';
+import { PasswordPolicy } from '@modules/auth/decorators/password-policy.decorator';
 import { InputType, Field } from '@nestjs/graphql';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Role } from '../../auth/enums/role.enum';
@@ -36,7 +36,7 @@ export class CreateUserDto {
   })
   @Field(() => String, { nullable: true })
   @ValidateIf((o: CreateUserDto) => !o.googleId && !o.facebookId && !o.twitterId && !o.githubId && !o.figmaId && !o.linkedinId && !o.slackId && !o.atlassianId && !o.gitlabId && !o.bitbucketId && !o.discordId && !o.twitchId && !o.steamId && !o.amazonId && !o.patreonId && !o.dropboxId && !o.metamaskId && !o.activeDirectoryId && !o.appleId)
-  @StrongPassword({message: 'Invalid password format'})
+  @PasswordPolicy()
   @IsNotEmpty({message: 'Password is required'})
   password?: string;
 
@@ -217,6 +217,13 @@ export class CreateUserDto {
   @IsBoolean()
   @IsOptional()
   isActive?: boolean;
+
+  /**
+   * Internal only: set by the auth flows from the identity provider's answer.
+   * It has no validation decorator on purpose, so the global ValidationPipe
+   * (whitelist + forbidNonWhitelisted) rejects it in client requests.
+   */
+  emailVerified?: boolean;
 
   @ApiPropertyOptional({
     example: [Role.USER],

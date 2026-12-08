@@ -7,6 +7,8 @@ import axios from 'axios';
 export interface SlackProfilePayload {
     slackId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -71,6 +73,7 @@ export class SlackStrategy extends PassportStrategy(Strategy, 'slack') {
         return {
             slackId: data.sub,
             email: data.email,
+            emailVerified: data.email_verified === true,
             firstName,
             lastName,
         };

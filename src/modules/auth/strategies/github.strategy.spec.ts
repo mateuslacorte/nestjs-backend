@@ -29,7 +29,7 @@ function createProfile(overrides: Partial<Profile> = {}): Profile {
     id: 'gh-123',
     displayName: 'Jane Doe',
     username: 'janedoe',
-    emails: [{ value: 'jane@example.com', primary: true }],
+    emails: [{ value: 'jane@example.com', primary: true, verified: true }],
     provider: 'github',
     ...overrides,
   } as Profile;
@@ -68,6 +68,7 @@ describe('GithubStrategy', () => {
         email: 'jane@example.com',
         firstName: 'Jane',
         lastName: 'Doe',
+        emailVerified: true,
       } satisfies GithubProfilePayload);
     });
 

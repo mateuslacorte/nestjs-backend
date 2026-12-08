@@ -195,6 +195,7 @@ describe('ActiveDirectoryLdapService', () => {
         expect(profile).toEqual({
             activeDirectoryId: 'a1b2c3d4e5f6789012345678abcdef01',
             email: 'jdoe@example.com',
+            emailVerified: true,
             firstName: 'John',
             lastName: 'Doe',
             samAccountName: 'jdoe',

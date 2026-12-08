@@ -76,7 +76,7 @@
       "intro": "Every async write endpoint (<code>POST</code>, <code>PATCH</code>, <code>DELETE</code> on <code>/users</code>) answers the same way. Errors detected during the MongoDB write (validation, <code>409</code> conflicts, <code>404</code> on update/delete) still come back synchronously as normal HTTP errors; only the projection outcome needs a confirmation channel.",
       "acceptedTitle": "1. The write is accepted",
       "pollTitle": "2a. Poll the operation",
-      "pollIntro": "Requires a JWT (any role). Poll with backoff (e.g. 250 ms, 500 ms, 1 s…) until <code>status</code> is no longer <code>pending</code>.",
+      "pollIntro": "Requires a JWT. Only the user who started the operation (or a <code>SUPER</code>) can read it; anyone else gets <code>404</code>, as if the id did not exist. Poll with backoff (e.g. 250 ms, 500 ms, 1 s…) until <code>status</code> is no longer <code>pending</code>.",
       "statusTable": {
         "headers": [
           "status",
@@ -115,7 +115,7 @@
       "p1": "Services call <code>queryBus.execute(new FindUserByIdQuery(id))</code> instead of hitting a repository. Query handlers wrap PostgreSQL in a <a href=\"/platform/cache#swr\">stale-while-revalidate</a> cache:",
       "items": [
         "<code>FindUserByIdQuery</code> → SWR cache (fresh 60 s, stale 300 s) → PostgreSQL. Passing <code>includePassword</code> bypasses the cache.",
-        "<code>SearchUsersQuery</code> → cursor pagination (default 50, max 100 per page), optional <code>q</code> and <code>isActive</code>.",
+        "<code>SearchUsersQuery</code> → cursor pagination (default 50, max 100 per page), optional <code>q</code> (at most 100 characters, otherwise <code>400</code>; <code>%</code> and <code>_</code> match literally) and <code>isActive</code>.",
         "Event handlers invalidate with <code>delPattern('swr:*:users:findById:{id}')</code>, so every namespace (global, per tenant) is cleared at once."
       ]
     },

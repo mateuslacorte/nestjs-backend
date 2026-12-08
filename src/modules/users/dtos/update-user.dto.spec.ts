@@ -52,8 +52,6 @@ describe('UpdateUserDto', () => {
       dropboxId: 'dbid:abc123',
       metamaskId: '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266',
       activeDirectoryId: 'ad-guid-001',
-      emailVerificationToken: 'tok',
-      emailVerificationExpires: new Date('2026-12-31T23:59:59.000Z'),
     });
     expect(errors).toHaveLength(0);
   });
@@ -107,24 +105,10 @@ describe('UpdateUserDto', () => {
     );
   });
 
-  it('rejects non-string emailVerificationToken', async () => {
-    const errors = await validateDto({ emailVerificationToken: 123 });
-    expect(messages(errors, 'emailVerificationToken')).toEqual(
-      expect.arrayContaining([
-        'E-mail verification token must be a string',
-      ]),
-    );
-  });
-
-  it('rejects non-Date emailVerificationExpires', async () => {
-    const errors = await validateDto({
-      emailVerificationExpires: '2026-12-31',
-    });
-    expect(messages(errors, 'emailVerificationExpires')).toEqual(
-      expect.arrayContaining([
-        'E-mail verification expiration must be a date',
-      ]),
-    );
+  it('rejects internal token fields from API input', async () => {
+    const dto = plainToInstance(UpdateUserDto, { emailVerificationToken: 'x', passwordChangedAt: new Date() });
+    const errors = await validate(dto, { whitelist: true, forbidNonWhitelisted: true });
+    expect(errors.map((e) => e.property).sort()).toEqual(['emailVerificationToken', 'passwordChangedAt']);
   });
 
   it('rejects non-string googleId', async () => {

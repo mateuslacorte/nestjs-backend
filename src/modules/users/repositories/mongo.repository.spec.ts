@@ -344,6 +344,18 @@ describe('UserMongoRepository', () => {
       expect(result[0]).not.toHaveProperty('password');
     });
 
+    it('matches q literally: regex metacharacters are escaped', async () => {
+      const chain = { sort: jest.fn().mockReturnThis(), limit: jest.fn().mockResolvedValue([]) };
+      model.find.mockReturnValue(chain);
+
+      await repository.search({ limit: 5, q: '(a+)+$' });
+
+      const regex = (model.find.mock.calls[0][0] as { $or: Array<{ email: RegExp }> }).$or[0].email;
+      expect(regex.test('(a+)+$')).toBe(true);
+      expect(regex.test('aaaa')).toBe(false);
+      expect(regex.flags).toBe('i');
+    });
+
     it('works with empty filter', async () => {
       const chain = {
         sort: jest.fn().mockReturnThis(),

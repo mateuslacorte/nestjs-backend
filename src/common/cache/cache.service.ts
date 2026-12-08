@@ -141,6 +141,17 @@ export class CacheService {
     }
   }
 
+  /** Atomic read-and-delete (GETDEL): concurrent callers cannot both consume a one-time value. */
+  async getAndDelete<T>(key: string): Promise<T | null> {
+    try {
+      const raw = await this.redis.getdel(key);
+      return raw ? (JSON.parse(raw) as T) : null;
+    } catch (error) {
+      console.error(`Cache GETDEL failed for key ${key}`, error);
+      return null;
+    }
+  }
+
   async del(key: string): Promise<void> {
     try {
       await this.redis.del(key);

@@ -6,6 +6,7 @@ type MockRedis = {
   get: jest.Mock;
   setex: jest.Mock;
   del: jest.Mock;
+  getdel: jest.Mock;
   scan: jest.Mock;
   keys: jest.Mock;
 };
@@ -16,6 +17,7 @@ function createRedis(): MockRedis {
     get: jest.fn(),
     setex: jest.fn(),
     del: jest.fn(),
+    getdel: jest.fn(),
     scan: jest.fn(),
     keys: jest.fn(),
   };
@@ -138,6 +140,25 @@ describe('CacheService', () => {
       await service.set('exact-key', exactValue);
       expect(redis.setex).toHaveBeenCalled();
       expect(warnSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getAndDelete', () => {
+    it('returns the parsed value and removes it atomically', async () => {
+      redis.getdel.mockResolvedValue(JSON.stringify({ userId: 'u1' }));
+      await expect(service.getAndDelete('k')).resolves.toEqual({ userId: 'u1' });
+      expect(redis.getdel).toHaveBeenCalledWith('k');
+    });
+
+    it('returns null when the key is missing', async () => {
+      redis.getdel.mockResolvedValue(null);
+      await expect(service.getAndDelete('k')).resolves.toBeNull();
+    });
+
+    it('returns null on Redis errors', async () => {
+      redis.getdel.mockRejectedValue(new Error('fail'));
+      await expect(service.getAndDelete('k')).resolves.toBeNull();
+      expect(errorSpy).toHaveBeenCalled();
     });
   });
 

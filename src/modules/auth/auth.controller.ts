@@ -1,4 +1,4 @@
-import {Controller, Post, Body, Req, Res, UseGuards, Get, Query, HttpCode, HttpStatus} from '@nestjs/common';
+import {Controller, Post, Body, Req, Res, UseGuards, Get, HttpCode, HttpStatus} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dtos/register.dto';
@@ -32,6 +32,9 @@ import {RefreshtokenDto} from "@modules/auth/dtos/refreshtoken.dto";
 import {ChangePasswordDto} from "./dtos/change-password.dto";
 import { ExchangeCodeDto } from './dtos/exchange-code.dto';
 import { AdLoginDto } from './dtos/ad-login.dto';
+import { VerifyEmailDto } from './dtos/verify-email.dto';
+import { ResendVerificationDto } from './dtos/resend-verification.dto';
+import { LogoutDto } from './dtos/logout.dto';
 import { MetamaskVerifyDto } from './dtos/metamask-verify.dto';
 import { GoogleProfilePayload } from './strategies/google.strategy';
 import { FacebookProfilePayload } from './strategies/facebook.strategy';
@@ -71,10 +74,10 @@ export class AuthController {
         userIdFrom: 'user.id',
     })
     @Post('register')
-    @ApiOperation({ summary: 'Register a new user', description: 'Creates a new local user account with email and password.' })
-    @ApiResponse({ status: 201, description: 'User successfully registered.' })
+    @ApiOperation({ summary: 'Register a new user', description: 'Creates a new local user account and emails a verification code. The response is the same whether or not the email is already registered (the existing owner is notified by email instead).' })
+    @ApiResponse({ status: 201, description: 'Registration received; check your email.' })
     @ApiResponse({ status: 400, description: 'Invalid data.' })
-    @ApiResponse({ status: 409, description: 'Conflict - email or username already exists.' })
+    @ApiResponse({ status: 409, description: 'Conflict - username already taken.' })
     @ApiBody({
         type: RegisterDto,
         description: 'User registration data',
@@ -147,6 +150,7 @@ export class AuthController {
         identifierFrom: 'username',
         userIdFrom: 'user.id',
     })
+    @Throttle({ default: { ttl: 60000, limit: 5 } })
     @Post('ad/login')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({
@@ -208,6 +212,7 @@ export class AuthController {
         description: 'MetaMask SIWE login attempt',
         userIdFrom: 'user.id',
     })
+    @Throttle({ default: { ttl: 60000, limit: 10 } })
     @Post('metamask/verify')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({
@@ -1149,6 +1154,7 @@ export class AuthController {
         description: 'OAuth/OpenID exchange code redeemed for JWT',
         userIdFrom: 'user.id',
     })
+    @Throttle({ default: { ttl: 60000, limit: 10 } })
     @Post('exchange')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({
@@ -1205,6 +1211,7 @@ export class AuthController {
         category: 'auth',
         description: 'Refresh token rotation attempt',
     })
+    @Throttle({ default: { ttl: 60000, limit: 30 } })
     @Post('refresh-token')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({
@@ -1288,17 +1295,12 @@ export class AuthController {
             'Generic success whether or not the email exists (anti-enumeration).',
     })
     @ApiBody({ type: ForgotPasswordDto })
-    async forgotPassword(@Body() forgotPasswordDto: ForgotPasswordDto) {
-        const resetToken = await this.authService.createPasswordResetToken(
-            forgotPasswordDto.email,
-        );
-        if (resetToken) {
-            await this.authService.sendResetTokenEmail(
-                forgotPasswordDto.email,
-                resetToken,
-            );
-        }
-        return { message: 'Password reset instructions sent to your email' };
+    forgotPassword(@Body() forgotPasswordDto: ForgotPasswordDto) {
+        // Not awaited: the response must take the same time whether or not the email exists.
+        void this.authService
+            .requestPasswordReset(forgotPasswordDto.email)
+            .catch((err: unknown) => console.error('Password reset request failed', err));
+        return { message: 'If the email is registered, password reset instructions are on their way' };
     }
 
     /**
@@ -1307,6 +1309,7 @@ export class AuthController {
      * @returns The reset password
      */
     @Public()
+    @Throttle({ default: { ttl: 60000, limit: 5 } })
     @Post('reset-password')
     @HttpCode(HttpStatus.OK)
     @Audit({
@@ -1316,8 +1319,7 @@ export class AuthController {
     })
     @ApiOperation({ summary: 'Reset password with token', description: 'Resets the user password using the token received via email from the forgot-password flow.' })
     @ApiResponse({ status: 200, description: 'Password successfully reset.' })
-    @ApiResponse({ status: 400, description: 'Invalid or expired token.' })
-    @ApiResponse({ status: 404, description: 'User not found.' })
+    @ApiResponse({ status: 400, description: 'Invalid, already used or expired token.' })
     @ApiBody({ type: ResetPasswordDto })
     async resetPassword(@Body() resetPasswordDto: ResetPasswordDto) {
         await this.authService.resetPassword(resetPasswordDto);
@@ -1330,6 +1332,7 @@ export class AuthController {
      * @param changePasswordDto - Password data to change
      * @returns The changed password
      */
+    @Throttle({ default: { ttl: 60000, limit: 5 } })
     @Post('change-password')
     @HttpCode(HttpStatus.OK)
     @UseGuards(JwtAuthGuard)
@@ -1339,8 +1342,9 @@ export class AuthController {
         category: 'auth',
         description: 'Change password for logged-in user',
     })
-    @ApiOperation({ summary: 'Change password for logged-in user' })
-    @ApiResponse({ status: 200, description: 'Password changed successfully.' })
+    @ApiOperation({ summary: 'Change password for logged-in user', description: 'Ends every other session and returns fresh tokens for the caller.' })
+    @ApiResponse({ status: 200, description: 'Password changed; body carries a new accessToken and refreshToken.' })
+    @ApiResponse({ status: 429, description: 'Too many wrong current passwords; try again later.' })
     @ApiResponse({ status: 400, description: 'Current password is incorrect or passwords do not match.' })
     @ApiResponse({ status: 401, description: 'Unauthorized - user is not logged in.' })
     @ApiBody({
@@ -1364,34 +1368,31 @@ export class AuthController {
     }
 
     /**
-     * Verify an email
-     * @param token - Token to verify
-     * @returns The verified email
+     * Verify an email with the code received by email. Single use.
      */
     @Public()
-    @Get('verify-email')
+    @Throttle({ default: { ttl: 60000, limit: 5 } })
+    @Post('verify-email')
+    @HttpCode(HttpStatus.OK)
     @Audit({
         action: 'auth.email.verify',
         category: 'auth',
         description: 'Verify email with token',
     })
-    @ApiOperation({ summary: 'Verify email address', description: 'Verifies the user email using the token from the verification email.' })
+    @ApiOperation({ summary: 'Verify email address', description: 'Activates the account with the code from the verification email. The code works once.' })
     @ApiResponse({ status: 200, description: 'Email verified successfully.' })
-    @ApiResponse({ status: 400, description: 'Invalid or expired token.' })
-    @ApiResponse({ status: 404, description: 'User not found.' })
-    async verifyEmail(@Query('token') token: string) {
-        const verified = await this.authService.verifyEmail(token);
-        if (verified) {
-            return { message: 'Email verified successfully. You can now login.' };
-        }
+    @ApiResponse({ status: 400, description: 'Invalid, already used or expired code.' })
+    @ApiBody({ type: VerifyEmailDto })
+    async verifyEmail(@Body() dto: VerifyEmailDto) {
+        await this.authService.verifyEmail(dto.token);
+        return { message: 'Email verified successfully. You can now login.' };
     }
 
     /**
-     * Resend a verification email
-     * @param email - Email to resend
-     * @returns The resend verification email
+     * Resend a verification email. Same answer for unknown or already verified emails.
      */
     @Public()
+    @Throttle({ default: { ttl: 60000, limit: 3 } })
     @HttpCode(HttpStatus.OK)
     @Audit({
         action: 'auth.email.resend',
@@ -1399,26 +1400,37 @@ export class AuthController {
         description: 'Resend email verification',
         identifierFrom: 'email',
     })
-    @ApiOperation({ summary: 'Resend email verification', description: 'Resends the verification email to the specified address.' })
-    @ApiResponse({ status: 200, description: 'Verification email has been resent.' })
-    @ApiResponse({ status: 404, description: 'User not found.' })
-    @ApiBody({
-        type: String,
-        description: 'Email address to resend verification',
-        examples: {
-            resendVerification: {
-                summary: 'Resend Verification Email Example',
-                description: 'A sample request to resend verification email',
-                value: {
-                    email: 'john.doe@example.com'
-                }
-            }
-        }
-    })
+    @ApiOperation({ summary: 'Resend email verification', description: 'Sends a new verification code when the address belongs to an account waiting for verification. Always returns 200 (anti-enumeration).' })
+    @ApiResponse({ status: 200, description: 'Generic success whether or not the email exists.' })
+    @ApiBody({ type: ResendVerificationDto })
     @Post('resend-verification')
-    async resendVerification(@Body('email') email: string) {
-        const token = await this.authService.createEmailVerificationToken(email);
-        await this.authService.sendEmailVerification(email, token);
-        return { message: 'Email verification resent successfully' };
+    resendVerification(@Body() dto: ResendVerificationDto) {
+        void this.authService
+            .resendVerification(dto.email)
+            .catch((err: unknown) => console.error('Resend verification failed', err));
+        return { message: 'If the email is waiting for verification, a new code is on its way' };
+    }
+
+    /**
+     * End the current session (or every session with allDevices).
+     */
+    @Post('logout')
+    @HttpCode(HttpStatus.OK)
+    @UseGuards(JwtAuthGuard)
+    @ApiBearerAuth('access-token')
+    @Audit({
+        action: 'auth.logout',
+        category: 'auth',
+        description: 'Logout',
+    })
+    @ApiOperation({ summary: 'Logout', description: 'Revokes the access token and, when given, the refresh token and its rotation family. allDevices ends every session of the user and closes their WebSockets.' })
+    @ApiResponse({ status: 200, description: 'Logged out.' })
+    @ApiBody({ type: LogoutDto })
+    async logout(@Req() req: AppRequest, @Body() dto: LogoutDto) {
+        const user = req.user as { id: string };
+        const header = req.headers.authorization;
+        const accessToken =
+            typeof header === 'string' ? header.replace(/^Bearer\s+/i, '') : undefined;
+        return this.authService.logout(user.id, accessToken, dto);
     }
 }

@@ -166,9 +166,8 @@ export class ActiveDirectoryLdapService {
                 throw new UnauthorizedException('Invalid credentials');
             }
 
-            const email =
-                getAttribute(entry, 'mail') ??
-                getAttribute(entry, 'userPrincipalName');
+            const mail = getAttribute(entry, 'mail');
+            const email = mail ?? getAttribute(entry, 'userPrincipalName');
             if (!email) {
                 throw new UnauthorizedException('Invalid credentials');
             }
@@ -192,6 +191,8 @@ export class ActiveDirectoryLdapService {
             return {
                 activeDirectoryId,
                 email,
+                // userPrincipalName is a login name, not necessarily a mailbox.
+                emailVerified: Boolean(mail),
                 firstName,
                 lastName,
                 samAccountName: getAttribute(entry, 'sAMAccountName'),

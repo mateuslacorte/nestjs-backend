@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, ConflictException, Optional } from '@nestjs/common';
+import { escapeRegExp } from '@common/database/like.util';
 import { InjectModel } from '@nestjs/mongoose';
 import { FilterQuery, Model } from 'mongoose';
 import { User } from '../schemas/user.schema';
@@ -81,7 +82,8 @@ export class UserMongoRepository {
         }
 
         if (filter.q?.trim()) {
-            const regex = new RegExp(filter.q.trim(), 'i');
+            // Escape metacharacters: user input must match literally (no ReDoS, no wildcards).
+            const regex = new RegExp(escapeRegExp(filter.q.trim()), 'i');
             query.$or = [
                 { email: regex },
                 { username: regex },

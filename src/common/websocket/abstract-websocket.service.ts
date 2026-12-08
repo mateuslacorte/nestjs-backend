@@ -26,6 +26,16 @@ export abstract class AbstractWebsocketService {
     }
   }
 
+  /** Disconnects every socket of the user on this instance; returns how many were closed. */
+  disconnectUser(userId: string): number {
+    const socketIds = [...(this.userSockets.get(userId) ?? [])];
+    for (const socketId of socketIds) {
+      this.clients.get(socketId)?.disconnect(true);
+      this.removeClient(socketId);
+    }
+    return socketIds.length;
+  }
+
   removeClient(clientId: string): void {
     const client = this.clients.get(clientId);
     if (client) {

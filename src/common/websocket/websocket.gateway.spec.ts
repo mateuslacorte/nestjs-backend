@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { WebsocketGateway } from './websocket.gateway';
 import { WebsocketService } from './websocket.service';
 import { AbstractWebsocketGateway } from './abstract-websocket.gateway';
+import { TokenRevocationService } from '@common/auth/token-revocation.service';
 import { UsersService } from '@modules/users/users.service';
 import { Socket } from 'socket.io';
 
@@ -32,6 +33,7 @@ describe('WebsocketGateway', () => {
       websocketService as unknown as WebsocketService,
       configService,
       usersService as unknown as UsersService,
+      { isAccessTokenRevoked: jest.fn() } as unknown as TokenRevocationService,
     );
   });
 

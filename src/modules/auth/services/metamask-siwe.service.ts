@@ -108,13 +108,13 @@ export class MetamaskSiweService {
         }
 
         const nonceKey = `${this.nonceKeyPrefix}${fields.nonce}`;
-        const stored = await this.cacheService.get<{ issued: boolean }>(
+        // GETDEL: a nonce can be redeemed once, even by concurrent requests.
+        const stored = await this.cacheService.getAndDelete<{ issued: boolean }>(
             nonceKey,
         );
         if (!stored?.issued) {
             throw new UnauthorizedException('Invalid or expired SIWE nonce');
         }
-        await this.cacheService.del(nonceKey);
 
         const address = fields.address.toLowerCase() as Address;
         let validSignature = false;

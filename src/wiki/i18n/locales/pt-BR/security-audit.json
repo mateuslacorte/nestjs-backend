@@ -13,7 +13,7 @@
       "title": "Visão geral",
       "description": "O módulo em <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">src/common/audit</code> é CQRS-ready (Postgres ativo, Mongo em standby). Anote handlers HTTP com <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">@Audit()</code>; um interceptor grava a linha após sucesso ou falha sem alterar o resultado do handler.",
       "items": [
-        "IP prefere CF-Connecting-IP; porta prefere X-Forwarded-Port (pronto para Cloudflare)",
+        "IP: o par TCP, ou o header do proxy quando o par está em TRUSTED_PROXIES. CF-Connecting-IP / True-Client-IP só contam com TRUST_CLOUDFLARE=true e par vindo de um endereço da Cloudflare. A porta prefere X-Forwarded-Port.",
         "Requisições com JWT preenchem userId a partir de req.user.id",
         "description — resumo legível configurado no decorator",
         "identifierFrom / userIdFrom / provider mapeiam body ou resposta",

@@ -105,6 +105,13 @@ describe('UsersResolver', () => {
         isActive: true,
       });
     });
+
+    it('rejects q longer than 100 characters', async () => {
+      await expect(resolver.users(undefined, 10, 'x'.repeat(101))).rejects.toThrow(
+        'q must be at most 100 characters',
+      );
+      expect(usersService.search).not.toHaveBeenCalled();
+    });
   });
 
   describe('user', () => {

@@ -9,6 +9,8 @@ import * as jwt from 'jsonwebtoken';
 export interface AppleProfilePayload {
     appleId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -167,6 +169,7 @@ export class AppleStrategy extends PassportStrategy(Strategy, 'apple', 6) {
         return {
             appleId: decoded.sub,
             email,
+            emailVerified: decoded.email_verified === true || decoded.email_verified === 'true',
             firstName,
             lastName,
         };

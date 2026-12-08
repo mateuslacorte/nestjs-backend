@@ -94,17 +94,23 @@ export class UserEntity implements IUser {
     @Column({ type: 'varchar', unique: true, nullable: true })
     activeDirectoryId?: string | null;
 
-    @Column({ nullable: true })
-    passwordResetToken?: string;
+    @Column({ type: 'varchar', nullable: true })
+    passwordResetToken?: string | null;
 
     @Column({ type: 'timestamp', nullable: true })
-    passwordResetExpires?: Date;
+    passwordResetExpires?: Date | null;
 
-    @Column({ nullable: true })
-    emailVerificationToken?: string;
+    @Column({ type: 'varchar', nullable: true })
+    emailVerificationToken?: string | null;
 
     @Column({ type: 'timestamp', nullable: true })
-    emailVerificationExpires?: Date;
+    emailVerificationExpires?: Date | null;
+
+    @Column({ type: 'timestamp with time zone', nullable: true })
+    passwordChangedAt?: Date | null;
+
+    @Column({ default: false })
+    emailVerified!: boolean;
 
     @CreateDateColumn({ type: 'timestamp with time zone' })
     createdAt!: Date;

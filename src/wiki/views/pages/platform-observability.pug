@@ -12,6 +12,10 @@ block content
       GET #{healthPath}
 
       HTTP/1.1 200 OK
+      { "status": "ok" }
+
+      # With HEALTH_DETAILED=true, or in development/test:
+      HTTP/1.1 200 OK
       {
         "status": "ok",
         "info": {

@@ -111,6 +111,7 @@ describe('AppleStrategy', () => {
       mockedJwtVerify.mockReturnValue({
         sub: 'apple-sub-001',
         email: 'user@privaterelay.appleid.com',
+        email_verified: 'true',
       } as jwt.JwtPayload);
 
       const payload = await runValidate(strategy, 'id-token-str', {
@@ -122,6 +123,7 @@ describe('AppleStrategy', () => {
         email: 'user@privaterelay.appleid.com',
         firstName: 'Jane',
         lastName: 'Doe',
+        emailVerified: true,
       } satisfies AppleProfilePayload);
       expect(mockedJwtVerify).toHaveBeenCalledWith(
         'id-token-str',
@@ -213,6 +215,7 @@ describe('AppleStrategy', () => {
       expect(payload).toEqual({
         appleId: 'apple-sub-obj',
         email: 'user@privaterelay.appleid.com',
+        emailVerified: false,
         firstName: 'Object',
         lastName: 'User',
       });

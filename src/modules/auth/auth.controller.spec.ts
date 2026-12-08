@@ -85,13 +85,12 @@ describe('AuthController', () => {
     completeAppleOAuth: jest.Mock;
     exchangeOAuthCode: jest.Mock;
     refreshToken: jest.Mock;
-    createPasswordResetToken: jest.Mock;
-    sendResetTokenEmail: jest.Mock;
+    requestPasswordReset: jest.Mock;
+    logout: jest.Mock;
     resetPassword: jest.Mock;
     changePassword: jest.Mock;
     verifyEmail: jest.Mock;
-    createEmailVerificationToken: jest.Mock;
-    sendEmailVerification: jest.Mock;
+    resendVerification: jest.Mock;
   };
   let controller: AuthController;
   const reflector = new Reflector();
@@ -122,13 +121,12 @@ describe('AuthController', () => {
       completeAppleOAuth: jest.fn(),
       exchangeOAuthCode: jest.fn(),
       refreshToken: jest.fn(),
-      createPasswordResetToken: jest.fn(),
-      sendResetTokenEmail: jest.fn(),
+      requestPasswordReset: jest.fn().mockResolvedValue(undefined),
+      logout: jest.fn(),
       resetPassword: jest.fn(),
       changePassword: jest.fn(),
       verifyEmail: jest.fn(),
-      createEmailVerificationToken: jest.fn(),
-      sendEmailVerification: jest.fn(),
+      resendVerification: jest.fn().mockResolvedValue(undefined),
     };
 
     controller = new AuthController(authService as unknown as AuthService);
@@ -185,8 +183,9 @@ describe('AuthController', () => {
       ['forgotPassword', RequestMethod.POST, 'forgot-password'],
       ['resetPassword', RequestMethod.POST, 'reset-password'],
       ['changePassword', RequestMethod.POST, 'change-password'],
-      ['verifyEmail', RequestMethod.GET, 'verify-email'],
+      ['verifyEmail', RequestMethod.POST, 'verify-email'],
       ['resendVerification', RequestMethod.POST, 'resend-verification'],
+      ['logout', RequestMethod.POST, 'logout'],
     ] as const)(
       '%s uses the expected HTTP method and path',
       (method, httpMethod, path) => {
@@ -624,6 +623,7 @@ describe('AuthController', () => {
       const profile: GoogleProfilePayload = {
         googleId: 'g-1',
         email: 'g@example.com',
+        emailVerified: true,
         firstName: 'Go',
         lastName: 'Ogler',
       };
@@ -659,6 +659,7 @@ describe('AuthController', () => {
       const profile: GoogleProfilePayload = {
         googleId: 'g-1',
         email: 'g@example.com',
+        emailVerified: true,
         firstName: 'Go',
         lastName: 'Ogler',
       };
@@ -911,6 +912,7 @@ describe('AuthController', () => {
       const profile: FacebookProfilePayload = {
         facebookId: 'fb-1',
         email: 'fb@example.com',
+        emailVerified: true,
         firstName: 'Face',
         lastName: 'Book',
       };
@@ -948,6 +950,7 @@ describe('AuthController', () => {
       const profile: TwitterProfilePayload = {
         twitterId: 'tw-1',
         email: 'tw@example.com',
+        emailVerified: true,
         firstName: 'Twit',
         lastName: 'Ter',
       };
@@ -983,6 +986,7 @@ describe('AuthController', () => {
       const profile: TwitterProfilePayload = {
         twitterId: 'tw-1',
         email: 'tw@example.com',
+        emailVerified: true,
         firstName: 'Twit',
         lastName: 'Ter',
       };
@@ -1017,6 +1021,7 @@ describe('AuthController', () => {
       const profile: GithubProfilePayload = {
         githubId: 'gh-1',
         email: 'gh@example.com',
+        emailVerified: true,
         firstName: 'Git',
         lastName: 'Hub',
       };
@@ -1054,6 +1059,7 @@ describe('AuthController', () => {
       const profile: FigmaProfilePayload = {
         figmaId: 'fig-1',
         email: 'fig@example.com',
+        emailVerified: true,
         firstName: 'Fig',
         lastName: 'Ma',
       };
@@ -1091,6 +1097,7 @@ describe('AuthController', () => {
       const profile: LinkedinProfilePayload = {
         linkedinId: 'li-1',
         email: 'li@example.com',
+        emailVerified: true,
         firstName: 'Link',
         lastName: 'EdIn',
       };
@@ -1128,6 +1135,7 @@ describe('AuthController', () => {
       const profile: SlackProfilePayload = {
         slackId: 'U0R7JM',
         email: 'slack@example.com',
+        emailVerified: true,
         firstName: 'Slack',
         lastName: 'User',
       };
@@ -1165,6 +1173,7 @@ describe('AuthController', () => {
       const profile: AtlassianProfilePayload = {
         atlassianId: '712020:abc123',
         email: 'atlassian@example.com',
+        emailVerified: true,
         firstName: 'Atlassian',
         lastName: 'User',
       };
@@ -1202,6 +1211,7 @@ describe('AuthController', () => {
       const profile: GitlabProfilePayload = {
         gitlabId: '12345678',
         email: 'gitlab@example.com',
+        emailVerified: true,
         firstName: 'GitLab',
         lastName: 'User',
       };
@@ -1239,6 +1249,7 @@ describe('AuthController', () => {
       const profile: BitbucketProfilePayload = {
         bitbucketId: '{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}',
         email: 'bitbucket@example.com',
+        emailVerified: true,
         firstName: 'Bitbucket',
         lastName: 'User',
       };
@@ -1276,6 +1287,7 @@ describe('AuthController', () => {
       const profile: DiscordProfilePayload = {
         discordId: '123456789012345678',
         email: 'discord@example.com',
+        emailVerified: true,
         firstName: 'Discord',
         lastName: 'User',
       };
@@ -1313,6 +1325,7 @@ describe('AuthController', () => {
       const profile: TwitchProfilePayload = {
         twitchId: '141981764',
         email: 'twitch@example.com',
+        emailVerified: true,
         firstName: 'Twitch',
         lastName: 'User',
       };
@@ -1350,6 +1363,7 @@ describe('AuthController', () => {
       const profile: AmazonProfilePayload = {
         amazonId: 'amzn1.account.abc123',
         email: 'amazon@example.com',
+        emailVerified: true,
         firstName: 'Amazon',
         lastName: 'User',
       };
@@ -1388,6 +1402,7 @@ describe('AuthController', () => {
       const profile: PatreonProfilePayload = {
         patreonId: 'patreon-user-001',
         email: 'patreon@example.com',
+        emailVerified: true,
         firstName: 'Patreon',
         lastName: 'User',
       };
@@ -1425,6 +1440,7 @@ describe('AuthController', () => {
       const profile: DropboxProfilePayload = {
         dropboxId: 'dbid:AAH4f99T0taONIb-OurWxbNQ6ywGRopQngc',
         email: 'dropbox@example.com',
+        emailVerified: true,
         firstName: 'Dropbox',
         lastName: 'User',
       };
@@ -1462,6 +1478,7 @@ describe('AuthController', () => {
       const profile: SteamProfilePayload = {
         steamId: '76561198000000000',
         email: '76561198000000000@users.noreply.steamcommunity.com',
+        emailVerified: true,
         firstName: 'Steam',
         lastName: 'User',
       };
@@ -1500,6 +1517,7 @@ describe('AuthController', () => {
       const profile: AppleProfilePayload = {
         appleId: 'apple-sub-001',
         email: 'user@privaterelay.appleid.com',
+        emailVerified: true,
         firstName: 'Jane',
         lastName: 'Doe',
       };
@@ -1576,31 +1594,27 @@ describe('AuthController', () => {
   });
 
   describe('forgotPassword', () => {
-    it('creates reset token, sends email, and returns message', async () => {
+    it('answers immediately with a generic message and starts the reset in the background', () => {
       const dto: ForgotPasswordDto = { email: 'jane@example.com' };
-      authService.createPasswordResetToken.mockResolvedValue('123456');
-      authService.sendResetTokenEmail.mockResolvedValue('123456');
+      let finish!: () => void;
+      authService.requestPasswordReset.mockReturnValue(new Promise<void>((r) => (finish = r)));
 
-      await expect(controller.forgotPassword(dto)).resolves.toEqual({
-        message: 'Password reset instructions sent to your email',
+      expect(controller.forgotPassword(dto)).toEqual({
+        message: 'If the email is registered, password reset instructions are on their way',
       });
-      expect(authService.createPasswordResetToken).toHaveBeenCalledWith(
-        'jane@example.com',
-      );
-      expect(authService.sendResetTokenEmail).toHaveBeenCalledWith(
-        'jane@example.com',
-        '123456',
-      );
+      expect(authService.requestPasswordReset).toHaveBeenCalledWith('jane@example.com');
+      finish();
     });
 
-    it('returns the same message without sending email when user is unknown', async () => {
-      const dto: ForgotPasswordDto = { email: 'missing@example.com' };
-      authService.createPasswordResetToken.mockResolvedValue(null);
+    it('logs instead of failing when the background reset fails', async () => {
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      authService.requestPasswordReset.mockRejectedValue(new Error('smtp down'));
 
-      await expect(controller.forgotPassword(dto)).resolves.toEqual({
-        message: 'Password reset instructions sent to your email',
-      });
-      expect(authService.sendResetTokenEmail).not.toHaveBeenCalled();
+      controller.forgotPassword({ email: 'x@example.com' });
+      await new Promise((r) => setImmediate(r));
+
+      expect(errorSpy).toHaveBeenCalledWith('Password reset request failed', expect.any(Error));
+      errorSpy.mockRestore();
     });
   });
 
@@ -1640,37 +1654,57 @@ describe('AuthController', () => {
     it('returns success message when verification succeeds', async () => {
       authService.verifyEmail.mockResolvedValue(true);
 
-      await expect(controller.verifyEmail('123456')).resolves.toEqual({
+      await expect(controller.verifyEmail({ token: 'a'.repeat(64) })).resolves.toEqual({
         message: 'Email verified successfully. You can now login.',
       });
-      expect(authService.verifyEmail).toHaveBeenCalledWith('123456');
+      expect(authService.verifyEmail).toHaveBeenCalledWith('a'.repeat(64));
     });
 
-    it('returns undefined when verification does not succeed', async () => {
-      authService.verifyEmail.mockResolvedValue(false);
+    it('propagates the error for an invalid or used code', async () => {
+      authService.verifyEmail.mockRejectedValue(new Error('Invalid or expired verification token'));
 
-      await expect(controller.verifyEmail('bad')).resolves.toBeUndefined();
-      expect(authService.verifyEmail).toHaveBeenCalledWith('bad');
+      await expect(controller.verifyEmail({ token: 'b'.repeat(64) })).rejects.toThrow('Invalid or expired');
     });
   });
 
   describe('resendVerification', () => {
-    it('creates verification token, sends email, and returns message', async () => {
-      authService.createEmailVerificationToken.mockResolvedValue('123456');
-      authService.sendEmailVerification.mockResolvedValue(undefined);
-
-      await expect(
-        controller.resendVerification('jane@example.com'),
-      ).resolves.toEqual({
-        message: 'Email verification resent successfully',
+    it('answers with a generic message and resends in the background', () => {
+      expect(controller.resendVerification({ email: 'jane@example.com' })).toEqual({
+        message: 'If the email is waiting for verification, a new code is on its way',
       });
-      expect(authService.createEmailVerificationToken).toHaveBeenCalledWith(
-        'jane@example.com',
-      );
-      expect(authService.sendEmailVerification).toHaveBeenCalledWith(
-        'jane@example.com',
-        '123456',
-      );
+      expect(authService.resendVerification).toHaveBeenCalledWith('jane@example.com');
+    });
+
+    it('logs instead of failing when resending fails', async () => {
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      authService.resendVerification.mockRejectedValue(new Error('smtp down'));
+
+      controller.resendVerification({ email: 'jane@example.com' });
+      await new Promise((r) => setImmediate(r));
+
+      expect(errorSpy).toHaveBeenCalledWith('Resend verification failed', expect.any(Error));
+      errorSpy.mockRestore();
+    });
+  });
+
+  describe('logout', () => {
+    it('passes the user id, the bearer token and the body to AuthService.logout', async () => {
+      const req = {
+        user: { id: 'user-1' },
+        headers: { authorization: 'Bearer access.jwt' },
+      } as unknown as AppRequest;
+      authService.logout.mockResolvedValue({ message: 'Logged out' });
+
+      await expect(controller.logout(req, { allDevices: true })).resolves.toEqual({ message: 'Logged out' });
+      expect(authService.logout).toHaveBeenCalledWith('user-1', 'access.jwt', { allDevices: true });
+    });
+
+    it('passes undefined when there is no Authorization header', async () => {
+      const req = { user: { id: 'user-1' }, headers: {} } as unknown as AppRequest;
+      authService.logout.mockResolvedValue({ message: 'Logged out' });
+
+      await controller.logout(req, {});
+      expect(authService.logout).toHaveBeenCalledWith('user-1', undefined, {});
     });
   });
 });

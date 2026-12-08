@@ -1,5 +1,6 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import Redis from 'ioredis';
+import { Role } from '@modules/auth/enums/role.enum';
 
 export type OperationState = 'pending' | 'completed' | 'failed';
 
@@ -10,6 +11,16 @@ export interface OperationStatus {
   updatedAt: number;
   result?: unknown;
   error?: string;
+}
+
+/** Stored entry: the public status plus who started the operation. */
+interface StoredOperationStatus extends OperationStatus {
+  ownerId?: string | null;
+}
+
+export interface OperationCaller {
+  id?: string;
+  roles?: Role[];
 }
 
 /** Redis TTL for completed/failed entries — 24 h */
@@ -26,9 +37,14 @@ export class OperationStatusService {
 
   constructor(@Inject('REDIS_CLIENT') private readonly redis: Redis) {}
 
-  async pending(operationId: string): Promise<void> {
-    const entry: OperationStatus = {
+  /**
+   * @param ownerId user that started the operation. Only that user (or a
+   * SUPER user) can read the status later. Without an owner only SUPER can.
+   */
+  async pending(operationId: string, ownerId?: string): Promise<void> {
+    const entry: StoredOperationStatus = {
       operationId,
+      ownerId: ownerId ?? null,
       status: 'pending',
       startedAt: Date.now(),
       updatedAt: Date.now(),
@@ -38,8 +54,9 @@ export class OperationStatusService {
 
   async complete(operationId: string, result?: unknown): Promise<void> {
     const existing = await this.getOrNull(operationId);
-    const entry: OperationStatus = {
+    const entry: StoredOperationStatus = {
       operationId,
+      ownerId: existing?.ownerId ?? null,
       status: 'completed',
       startedAt: existing?.startedAt ?? Date.now(),
       updatedAt: Date.now(),
@@ -51,8 +68,9 @@ export class OperationStatusService {
 
   async fail(operationId: string, error: string): Promise<void> {
     const existing = await this.getOrNull(operationId);
-    const entry: OperationStatus = {
+    const entry: StoredOperationStatus = {
       operationId,
+      ownerId: existing?.ownerId ?? null,
       status: 'failed',
       startedAt: existing?.startedAt ?? Date.now(),
       updatedAt: Date.now(),
@@ -62,16 +80,25 @@ export class OperationStatusService {
     console.warn(`Operation ${operationId} failed: ${error}`);
   }
 
-  async get(operationId: string): Promise<OperationStatus> {
-    const status = await this.getOrNull(operationId);
-    if (!status) throw new NotFoundException(`Operation ${operationId} not found`);
+  /**
+   * Status for the caller. Answers 404 (not 403) when the caller is neither the
+   * owner nor SUPER, so other users cannot even learn that the id exists.
+   */
+  async get(operationId: string, caller: OperationCaller): Promise<OperationStatus> {
+    const stored = await this.getOrNull(operationId);
+    const isSuper = caller.roles?.includes(Role.SUPER) === true;
+    const isOwner = Boolean(caller.id) && stored?.ownerId === caller.id;
+    if (!stored || (!isSuper && !isOwner)) {
+      throw new NotFoundException(`Operation ${operationId} not found`);
+    }
+    const { ownerId: _ownerId, ...status } = stored;
     return status;
   }
 
-  private async getOrNull(operationId: string): Promise<OperationStatus | null> {
+  private async getOrNull(operationId: string): Promise<StoredOperationStatus | null> {
     try {
       const raw = await this.redis.get(key(operationId));
-      return raw ? (JSON.parse(raw) as OperationStatus) : null;
+      return raw ? (JSON.parse(raw) as StoredOperationStatus) : null;
     } catch {
       return null;
     }

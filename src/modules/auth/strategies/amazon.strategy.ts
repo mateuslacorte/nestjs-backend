@@ -7,6 +7,8 @@ import axios from 'axios';
 export interface AmazonProfilePayload {
     amazonId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -65,6 +67,8 @@ export class AmazonStrategy extends PassportStrategy(Strategy, 'amazon') {
         return {
             amazonId: data.user_id,
             email: data.email,
+            // This provider does not tell us whether the email was confirmed.
+            emailVerified: false,
             firstName,
             lastName,
         };

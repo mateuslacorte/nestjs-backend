@@ -7,6 +7,8 @@ import axios from 'axios';
 export interface FigmaProfilePayload {
     figmaId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -71,6 +73,8 @@ export class FigmaStrategy extends PassportStrategy(Strategy, 'figma') {
         return {
             figmaId: data.id,
             email: data.email,
+            // This provider does not tell us whether the email was confirmed.
+            emailVerified: false,
             firstName,
             lastName,
         };

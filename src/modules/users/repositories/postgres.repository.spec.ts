@@ -1,3 +1,4 @@
+import { Brackets } from 'typeorm';
 import {
   ConflictException,
   NotFoundException,
@@ -613,6 +614,20 @@ describe('UserPostgresRepository', () => {
       expect(result[0]).not.toHaveProperty('password');
     });
 
+    it('matches q literally: LIKE wildcards are escaped', async () => {
+      qb.getMany.mockResolvedValue([]);
+      await repository.search({ limit: 5, q: ' 50%_off ' });
+
+      const brackets = qb.andWhere.mock.calls
+        .map((call: unknown[]) => call[0])
+        .find((arg: unknown) => arg instanceof Brackets) as Brackets;
+      const sub = { where: jest.fn().mockReturnThis(), orWhere: jest.fn().mockReturnThis() };
+      brackets.whereFactory(sub as never);
+
+      expect(sub.where).toHaveBeenCalledWith("u.email ILIKE :q ESCAPE '\\'", { q: '%50\\%\\_off%' });
+      expect(sub.orWhere).toHaveBeenCalledTimes(3);
+    });
+
     it('works with empty filter', async () => {
       qb.getMany.mockResolvedValue([]);
       await expect(repository.search({ limit: 50 })).resolves.toEqual([]);
@@ -1188,34 +1203,53 @@ describe('UserPostgresRepository', () => {
     });
   });
 
-  describe('token lookups', () => {
-    it('findByEmailVerificationToken returns omitted user or null', async () => {
-      typeOrmRepo.findOne.mockResolvedValue(
-        createEntity({ emailVerificationToken: 'tok' }),
-      );
-      await expect(
-        repository.findByEmailVerificationToken('tok'),
-      ).resolves.toEqual(expect.objectContaining({ id: 'user-1' }));
-      expect(typeOrmRepo.findOne).toHaveBeenCalledWith({
-        where: { emailVerificationToken: 'tok' },
-      });
+  describe('atomic token consumption', () => {
+    function updateBuilder(raw: unknown) {
+      const ub = {
+        update: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        returning: jest.fn().mockReturnThis(),
+        execute: jest.fn().mockResolvedValue({ raw }),
+      };
+      typeOrmRepo.createQueryBuilder.mockReturnValue(ub);
+      return ub;
+    }
 
-      typeOrmRepo.findOne.mockResolvedValue(null);
-      await expect(
-        repository.findByEmailVerificationToken('missing'),
-      ).resolves.toBeNull();
+    it('consumes an email verification token once, activating and verifying the user', async () => {
+      const ub = updateBuilder([{ id: 'user-1' }]);
+
+      await expect(repository.consumeEmailVerificationToken('hash')).resolves.toBe('user-1');
+      expect(ub.set).toHaveBeenCalledWith({
+        emailVerificationToken: null,
+        emailVerificationExpires: null,
+        isActive: true,
+        emailVerified: true,
+      });
+      expect(ub.where).toHaveBeenCalledWith(
+        '"emailVerificationToken" = :hash AND "emailVerificationExpires" > now()',
+        { hash: 'hash' },
+      );
+      expect(cacheService.delPattern).toHaveBeenCalledWith('typeorm:users:user:*');
     });
 
-    it('findByPasswordToken returns omitted user or null', async () => {
-      typeOrmRepo.findOne.mockResolvedValue(
-        createEntity({ passwordResetToken: 'reset' }),
-      );
-      await expect(repository.findByPasswordToken('reset')).resolves.toEqual(
-        expect.objectContaining({ id: 'user-1' }),
-      );
+    it('returns null when no row matches (unknown, used or expired)', async () => {
+      updateBuilder([]);
+      await expect(repository.consumeEmailVerificationToken('hash')).resolves.toBeNull();
+      updateBuilder(undefined);
+      await expect(repository.consumePasswordResetToken('hash')).resolves.toBeNull();
+      expect(cacheService.delPattern).not.toHaveBeenCalled();
+    });
 
-      typeOrmRepo.findOne.mockResolvedValue(null);
-      await expect(repository.findByPasswordToken('x')).resolves.toBeNull();
+    it('consumes a password reset token once', async () => {
+      const ub = updateBuilder([{ id: 'user-2' }]);
+
+      await expect(repository.consumePasswordResetToken('hash')).resolves.toBe('user-2');
+      expect(ub.set).toHaveBeenCalledWith({ passwordResetToken: null, passwordResetExpires: null });
+      expect(ub.where).toHaveBeenCalledWith(
+        '"passwordResetToken" = :hash AND "passwordResetExpires" > now()',
+        { hash: 'hash' },
+      );
     });
   });
 

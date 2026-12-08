@@ -1,5 +1,5 @@
-import {IsEmail, IsString, IsBoolean, IsOptional, IsArray, IsDate, IsEnum} from 'class-validator';
-import { StrongPassword } from '../../auth/decorators/strongpassword.decorator';
+import {IsEmail, IsString, IsBoolean, IsOptional, IsArray, IsEnum} from 'class-validator';
+import { PasswordPolicy } from '@modules/auth/decorators/password-policy.decorator';
 import { InputType, Field } from '@nestjs/graphql';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Role } from '../../auth/enums/role.enum';
@@ -35,7 +35,7 @@ export class UpdateUserDto {
     description: 'Password (uppercase, lowercase, number, and special character)',
   })
   @Field({ nullable: true })
-  @StrongPassword({ message: 'Invalid password format' })
+  @PasswordPolicy()
   @IsOptional()
   password?: string;
 
@@ -210,19 +210,12 @@ export class UpdateUserDto {
   @IsOptional()
   appleId?: string | null;
 
-  @ApiPropertyOptional({
-    example: 'abc123def456...',
-    description: 'Email verification token (internal/admin use)',
-  })
-  @IsString({ message: 'E-mail verification token must be a string' })
-  @IsOptional()
-  emailVerificationToken?: string;
-
-  @ApiPropertyOptional({
-    example: '2026-12-31T23:59:59.000Z',
-    description: 'Email verification token expiration (internal/admin use)',
-  })
-  @IsDate({ message: 'E-mail verification expiration must be a date' })
-  @IsOptional()
-  emailVerificationExpires?: Date;
+  // Internal-only fields: no class-validator decorators, so the global ValidationPipe
+  // (whitelist + forbidNonWhitelisted) rejects them in API requests.
+  emailVerificationToken?: string | null;
+  emailVerificationExpires?: Date | null;
+  passwordResetToken?: string | null;
+  passwordResetExpires?: Date | null;
+  passwordChangedAt?: Date | null;
+  emailVerified?: boolean;
 }

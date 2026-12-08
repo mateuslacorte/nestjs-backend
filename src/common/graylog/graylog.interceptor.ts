@@ -5,30 +5,8 @@ import { tap } from 'rxjs/operators';
 import { NO_LOG_KEY } from './decorators/no-log.decorator';
 import { GraylogService } from './graylog.service';
 import { CorrelationContext } from '@common/correlation/correlation-context';
+import { redactValue, stripQuery } from './log-redaction.util';
 
-const SENSITIVE_KEY =
-    /pass(word)?|secret|token|authorization|refresh|cookie|client_secret|private.?key|code$/i;
-
-function redactValue(value: unknown, depth = 0): unknown {
-    if (depth > 6 || value == null) {
-        return value;
-    }
-    if (Array.isArray(value)) {
-        return value.map((item) => redactValue(item, depth + 1));
-    }
-    if (typeof value === 'object') {
-        const out: Record<string, unknown> = {};
-        for (const [key, nested] of Object.entries(
-            value as Record<string, unknown>,
-        )) {
-            out[key] = SENSITIVE_KEY.test(key)
-                ? '[REDACTED]'
-                : redactValue(nested, depth + 1);
-        }
-        return out;
-    }
-    return value;
-}
 
 @Injectable()
 export class GraylogInterceptor implements NestInterceptor {
@@ -49,7 +27,9 @@ export class GraylogInterceptor implements NestInterceptor {
         }
 
         const request = context.switchToHttp().getRequest();
-        const { method, url, body, query, params, headers } = request;
+        const { method, body, query, params, headers } = request;
+        // Never log the query string: it can carry tokens and emails.
+        const url = stripQuery(request.url);
         const startedAt = Date.now();
         const correlationId = CorrelationContext.get();
 

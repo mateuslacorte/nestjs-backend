@@ -8,6 +8,8 @@ import axios from 'axios';
 export interface SteamProfilePayload {
     steamId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -200,6 +202,8 @@ export class SteamOpenIdPassportStrategy extends PassportStrategyBase {
             steamId,
             // Steam does not expose email; stable synthetic address for account upsert
             email: `${steamId}@users.noreply.steamcommunity.com`,
+            // Steam has no email; this synthetic address never matches a real account.
+            emailVerified: false,
             firstName,
             lastName,
         };

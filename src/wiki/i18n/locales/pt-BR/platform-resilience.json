@@ -45,7 +45,7 @@
             "<a href=\"#ipBlocking\">Bloqueio de IP</a>",
             "IP do cliente",
             "<code>403</code> Access blocked",
-            "Só em production/staging"
+            "Após 20 rotas inexistentes em 10 min, por 60 min (production/staging)"
           ]
         ]
       }
@@ -101,7 +101,7 @@
     },
     "rateLimit": {
       "title": "Rate limiting",
-      "p1": "O <code>ThrottlerGuard</code> do <code>@nestjs/throttler</code> é registrado globalmente com armazenamento no Redis, então os limites são compartilhados por todas as instâncias da API. Acima do limite a API retorna <code>429</code>.",
+      "p1": "O <code>AppThrottlerGuard</code> (estende o <code>ThrottlerGuard</code> do <code>@nestjs/throttler</code>) é registrado globalmente com armazenamento no Redis, então os limites são compartilhados por todas as instâncias da API. A contagem é por IP do cliente já resolvido. Acima do limite a API retorna <code>429</code>. Rotas de auth têm limites mais restritos, listados na <a href=\"/auth#sessions\">página de Auth</a>.",
       "table": {
         "headers": [
           "Rota",
@@ -128,7 +128,7 @@
       },
       "proxy": {
         "title": "IP do cliente atrás de um proxy",
-        "description": "O Fastify roda com <code>trustProxy: true</code>, então o IP do cliente vem de <code>X-Forwarded-For</code>. Só exponha a API através de um proxy que você controla; do contrário clientes podem forjar o header para escapar dos limites."
+        "description": "O Fastify só confia em headers de encaminhamento vindos de <code>TRUSTED_PROXIES</code> (IPs/CIDRs separados por vírgula, um número de saltos, ou <code>true</code>; padrão: não confiar em ninguém). O <code>CF-Connecting-IP</code> só é usado com <code>TRUST_CLOUDFLARE=true</code> e quando a conexão vem de fato de um endereço da Cloudflare. Sem isso, qualquer cliente poderia forjar o IP para escapar dos limites ou fazer outra pessoa ser bloqueada."
       }
     },
     "featureFlags": {
@@ -169,10 +169,10 @@
     },
     "ipBlocking": {
       "title": "Bloqueio de IP",
-      "p1": "Com <code>NODE_ENV=production</code> ou <code>staging</code>, requisições a rotas inexistentes são registradas por IP pelo <a href=\"/security\">módulo Security</a>, e o <code>BlockedIpGuard</code> (global) rejeita IPs bloqueados com <code>403</code> em todas as rotas. Usuários SUPER podem listar, desbloquear ou resetar IPs em <code>/api/v1/security</code>.",
+      "p1": "Com <code>NODE_ENV=production</code> ou <code>staging</code>, requisições a rotas inexistentes são registradas por IP pelo <a href=\"/security\">módulo Security</a>, e o <code>BlockedIpGuard</code> (global) rejeita IPs bloqueados com <code>403</code> em todas as rotas. O bloqueio começa após <code>SECURITY_BLOCK_THRESHOLD</code> (20) rotas inexistentes dentro de <code>SECURITY_BLOCK_WINDOW_MINUTES</code> (10) e termina sozinho após <code>SECURITY_BLOCK_TTL_MINUTES</code> (60). Usuários SUPER podem listar, desbloquear ou resetar IPs em <code>/api/v1/security</code>.",
       "alert": {
-        "title": "Duas URLs erradas bastam para ser bloqueado",
-        "description": "Um IP é bloqueado na segunda requisição a uma rota que não existe, inclusive erros de digitação (por exemplo <code>/health/liveness</code>). Ao testar um build de produção localmente, desbloqueie-se com <code>POST /api/v1/security/unblock/:ip</code> ou apague a linha da tabela <code>blocked_ips</code>. Com Docker, o IP do cliente costuma ser o gateway da bridge (ex.: <code>192.168.65.1</code>), não <code>127.0.0.1</code>."
+        "title": "Coloque suas próprias redes na allowlist",
+        "description": "Loopback e faixas privadas (<code>10/8</code>, <code>172.16/12</code>, <code>192.168/16</code>, <code>fc00::/7</code>…) nunca são bloqueados por padrão, o que cobre testes locais e gateways do Docker. Defina <code>SECURITY_IP_ALLOWLIST</code> para acrescentar ou trocar faixas. Para retirar um bloqueio antes, chame <code>POST /api/v1/security/unblock/:ip</code>."
       }
     }
   }

@@ -6,6 +6,8 @@ import { Strategy, Profile } from 'passport-github2';
 export interface GithubProfilePayload {
     githubId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -33,9 +35,10 @@ export class GithubStrategy extends PassportStrategy(Strategy, 'github') {
         const emails = (profile.emails || []) as Array<{
             value: string;
             primary?: boolean;
+            verified?: boolean;
         }>;
-        const email =
-            emails.find((e) => e.primary)?.value || emails[0]?.value;
+        const chosen = emails.find((e) => e.primary) || emails[0];
+        const email = chosen?.value;
         if (!email) {
             done(new Error('GitHub account did not provide an email'), undefined);
             return;
@@ -50,6 +53,7 @@ export class GithubStrategy extends PassportStrategy(Strategy, 'github') {
         const payload: GithubProfilePayload = {
             githubId: profile.id,
             email,
+            emailVerified: chosen?.verified === true,
             firstName,
             lastName,
         };

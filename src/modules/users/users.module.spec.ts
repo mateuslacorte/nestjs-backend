@@ -24,6 +24,7 @@ import { AuditInterceptor } from '@common/audit/audit.interceptor';
 import { BulkheadService } from '@common/bulkhead/bulkhead.service';
 import { CacheService } from '@common/cache/cache.service';
 import { OutboxService } from '@common/outbox/outbox.service';
+import { TokenRevocationService } from '@common/auth/token-revocation.service';
 import { UserRegistrationSaga } from './sagas/user-registration.saga';
 import { UserDeletionSaga } from './sagas/user-deletion.saga';
 
@@ -163,6 +164,10 @@ describe('UsersModule', () => {
         {
           provide: OutboxService,
           useValue: { publish: jest.fn() },
+        },
+        {
+          provide: TokenRevocationService,
+          useValue: { publishSessionsRevoked: jest.fn() },
         },
       ],
     }).compile();

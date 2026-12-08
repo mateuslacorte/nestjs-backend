@@ -1,3 +1,4 @@
+import { Brackets } from 'typeorm';
 import { Repository } from 'typeorm';
 import { AuditPostgresRepository } from './postgres.repository';
 import { AuditEntity } from '../entities/audit.entity';
@@ -68,6 +69,19 @@ describe('AuditPostgresRepository', () => {
     expect(qb.addOrderBy).toHaveBeenCalledWith('a.id', 'DESC');
     expect(qb.take).toHaveBeenCalledWith(11);
     expect(qb.getMany).toHaveBeenCalled();
+  });
+
+  it('search matches q literally: LIKE wildcards are escaped', async () => {
+    await repository.search({ limit: 5, q: 'a_b%' });
+
+    const brackets = qb.andWhere.mock.calls
+      .map((call: unknown[]) => call[0])
+      .find((arg: unknown) => arg instanceof Brackets) as Brackets;
+    const sub = { where: jest.fn().mockReturnThis(), orWhere: jest.fn().mockReturnThis() };
+    brackets.whereFactory(sub as never);
+
+    expect(sub.where).toHaveBeenCalledWith("a.identifier ILIKE :q ESCAPE '\\'", { q: '%a\\_b\\%%' });
+    expect(sub.orWhere).toHaveBeenCalledTimes(5);
   });
 
   it('search works with empty filter', async () => {

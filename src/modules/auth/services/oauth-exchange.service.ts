@@ -56,13 +56,13 @@ export class OauthExchangeService {
     async consumeExchangeCode(code: string): Promise<string> {
         const normalized = this.normalizeExchangeCode(code);
         const key = `${this.keyPrefix}${normalized}`;
-        const payload = await this.cacheService.get<ExchangeCodePayload>(key);
+        // GETDEL: two concurrent requests cannot both redeem the same code.
+        const payload = await this.cacheService.getAndDelete<ExchangeCodePayload>(key);
 
         if (!payload?.userId) {
             throw new UnauthorizedException('Invalid or expired exchange code');
         }
 
-        await this.cacheService.del(key);
         return payload.userId;
     }
 

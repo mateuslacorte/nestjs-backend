@@ -48,8 +48,8 @@ describe('UsersController / OperationsController (e2e)', () => {
 
     const jwtService = moduleRef.get(JwtService);
     superToken = jwtService.sign(
-      { id: SUPER_USER_ID, email: SUPER_USER_EMAIL, roles: ['super'] },
-      { secret: TEST_JWT_SECRET, expiresIn: '1h' },
+      { id: SUPER_USER_ID, email: SUPER_USER_EMAIL, roles: ['super'], jti: 'e2e-access-jti' },
+      { secret: TEST_JWT_SECRET, expiresIn: '1h', algorithm: 'HS256', issuer: 'nestjs-backend', audience: 'nestjs-backend:access' },
     );
   });
 

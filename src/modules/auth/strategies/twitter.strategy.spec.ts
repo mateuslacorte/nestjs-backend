@@ -74,6 +74,7 @@ describe('TwitterStrategy', () => {
         email: 'jane@example.com',
         firstName: 'Jane',
         lastName: 'Doe',
+        emailVerified: true,
       } satisfies TwitterProfilePayload);
     });
 

@@ -92,16 +92,22 @@ export class User extends Document<string> {
   activeDirectoryId?: string | null;
 
   @Prop({type: String, default: null})
-  passwordResetToken?: string;
+  passwordResetToken?: string | null;
 
   @Prop({type: Date, default: null})
-  passwordResetExpires?: Date;
+  passwordResetExpires?: Date | null;
 
   @Prop({type: String, default: null})
-  emailVerificationToken?: string;
+  emailVerificationToken?: string | null;
 
   @Prop({type: Date, default: null})
-  emailVerificationExpires?: Date;
+  emailVerificationExpires?: Date | null;
+
+  @Prop({type: Date, default: null})
+  passwordChangedAt?: Date | null;
+
+  @Prop({type: Boolean, default: false})
+  emailVerified?: boolean;
 
   /** Populated by `@Schema({ timestamps: true })` */
   createdAt?: Date;

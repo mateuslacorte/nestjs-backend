@@ -228,7 +228,9 @@ describe('AuthModule', () => {
         secret: 'test-jwt-secret',
         signOptions: {
           expiresIn: '2h',
+          algorithm: 'HS256',
         },
+        verifyOptions: { algorithms: ['HS256'], issuer: undefined, audience: undefined },
       });
     });
   });

@@ -1,3 +1,4 @@
+import { CorrelationContext } from '@common/correlation/correlation-context';
 import {
   BadRequestException,
   HttpStatus,
@@ -99,9 +100,10 @@ describe('GraylogExceptionFilter', () => {
       );
     });
 
-    it('defaults plain Error to 500 with Error.message', async () => {
+    it('answers a generic 500 for plain Errors and keeps the detail in the log', async () => {
       const { host, response } = createHost();
-      await filter.catch(new Error('unexpected'), host);
+      const error = new Error('duplicate key value violates unique constraint "users_email"');
+      await filter.catch(error, host);
 
       expect(response.status).toHaveBeenCalledWith(
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -109,7 +111,48 @@ describe('GraylogExceptionFilter', () => {
       expect(response.send).toHaveBeenCalledWith(
         expect.objectContaining({
           statusCode: 500,
-          message: 'unexpected',
+          message: 'Internal server error',
+        }),
+      );
+      expect(graylogService.error).toHaveBeenCalledWith(error, expect.anything());
+    });
+
+    it('returns the correlation id so support can find the log entry', async () => {
+      const { host, response } = createHost();
+      await CorrelationContext.run('corr-123', () => filter.catch(new Error('boom'), host));
+
+      expect(response.send).toHaveBeenCalledWith(
+        expect.objectContaining({ correlationId: 'corr-123' }),
+      );
+    });
+
+    it('drops the query string from the response path and the log', async () => {
+      const { host, response } = createHost({ url: '/api/v1/auth/verify?token=abc&email=jane@example.com' });
+      await filter.catch(new NotFoundException(), host);
+
+      expect(response.send).toHaveBeenCalledWith(
+        expect.objectContaining({ path: '/api/v1/auth/verify' }),
+      );
+      expect(graylogService.error).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ path: '/api/v1/auth/verify' }),
+      );
+    });
+
+    it('redacts secrets and masks emails in the logged body and query', async () => {
+      const { host } = createHost({
+        body: { email: 'jane.doe@example.com', password: 'hunter2hunter2' },
+        query: { token: 'abc', note: 'from jane@example.com' },
+        headers: { referer: 'https://app.example/reset?token=abc' },
+      });
+      await filter.catch(new Error('x'), host);
+
+      expect(graylogService.error).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          body: { email: 'j***@example.com', password: '[REDACTED]' },
+          query: { token: '[REDACTED]', note: 'from j***@example.com' },
+          headers: expect.objectContaining({ referer: 'https://app.example/reset' }),
         }),
       );
     });
@@ -152,7 +195,7 @@ describe('GraylogExceptionFilter', () => {
       await filter.catch(42, host);
 
       expect(graylogService.error).toHaveBeenCalledWith(
-        'Internal server error',
+        '42',
         expect.objectContaining({ status: 500 }),
       );
     });

@@ -23,17 +23,17 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.docker}
       POSTGRES_DB: ${POSTGRES_DB:-backend}
-      MONGO_URI: mongodb://mongo:27017/${MONGO_DB:-backend}
+      MONGO_URI: mongodb://${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env.docker}:${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env.docker}@mongo:27017/${MONGO_DB:-backend}?authSource=admin
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env.docker}
       MINIO_ENDPOINT: minio
       MINIO_PORT: 9000
       MINIO_USE_SSL: "false"
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?set MINIO_ACCESS_KEY in .env.docker}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?set MINIO_SECRET_KEY in .env.docker}
       KAFKA_BROKERS: kafka:9092
       GRAYLOG_ENABLED: "true"
       GRAYLOG_ENDPOINT: http://graylog:12201/gelf
@@ -68,10 +68,11 @@ services:
       - .env.docker
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.docker}
       POSTGRES_DB: ${POSTGRES_DB:-backend}
+    # Bound to localhost only: reachable from this machine, not from the network.
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -86,8 +87,12 @@ services:
     image: mongo:7
     container_name: nestjs-backend-mongo
     restart: unless-stopped
+    # Root user is only created on an empty volume (see README if upgrading).
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env.docker}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env.docker}
     ports:
-      - "27017:27017"
+      - "127.0.0.1:${MONGO_PORT:-27017}:27017"
     volumes:
       - mongo_data:/data/db
     healthcheck:
@@ -105,11 +110,11 @@ services:
     env_file:
       - .env.docker
     environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env.docker}
     # Lê REDIS_PASSWORD do env do container (.env.docker), não só da interpolação do Compose
     command: ["sh", "-c", "redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes"]
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -128,13 +133,13 @@ services:
       - .env.docker
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?set MINIO_ACCESS_KEY in .env.docker}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?set MINIO_SECRET_KEY in .env.docker}
     volumes:
       - minio_data:/data
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:9000/minio/health/live || exit 1"]
       interval: 15s
@@ -172,15 +177,18 @@ services:
       - backend
 
   kafka-ui:
-    image: kafbat/kafka-ui:latest
+    image: kafbat/kafka-ui:v1.5.1
     container_name: nestjs-backend-kafka-ui
     restart: unless-stopped
     environment:
       DYNAMIC_CONFIG_ENABLED: "true"
       KAFKA_CLUSTERS_0_NAME: local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      AUTH_TYPE: LOGIN_FORM
+      SPRING_SECURITY_USER_NAME: ${KAFKA_UI_USERNAME:?set KAFKA_UI_USERNAME in .env.docker}
+      SPRING_SECURITY_USER_PASSWORD: ${KAFKA_UI_PASSWORD:?set KAFKA_UI_PASSWORD in .env.docker}
     ports:
-      - "8088:8080"
+      - "127.0.0.1:8088:8080"
     depends_on:
       kafka:
         condition: service_healthy
@@ -192,8 +200,8 @@ services:
     container_name: nestjs-backend-mailhog
     restart: unless-stopped
     ports:
-      - "1025:1025"   # SMTP
-      - "8025:8025"   # UI web
+      - "127.0.0.1:1025:1025"   # SMTP
+      - "127.0.0.1:8025:8025"   # UI web
     networks:
       - backend
 
@@ -232,10 +240,11 @@ services:
     env_file:
       - .env.docker
     environment:
-      GRAYLOG_PASSWORD_SECRET: ${GRAYLOG_PASSWORD_SECRET:-changemechangemechangeme}
-      GRAYLOG_ROOT_PASSWORD_SHA2: ${GRAYLOG_ROOT_PASSWORD_SHA2:-8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918}
+      GRAYLOG_PASSWORD_SECRET: ${GRAYLOG_PASSWORD_SECRET:?set GRAYLOG_PASSWORD_SECRET in .env.docker}
+      # SHA-256 of the admin password: echo -n "your-password" | shasum -a 256
+      GRAYLOG_ROOT_PASSWORD_SHA2: ${GRAYLOG_ROOT_PASSWORD_SHA2:?set GRAYLOG_ROOT_PASSWORD_SHA2 in .env.docker}
       GRAYLOG_HTTP_EXTERNAL_URI: http://localhost:9009/
-      GRAYLOG_MONGODB_URI: mongodb://mongo:27017/graylog
+      GRAYLOG_MONGODB_URI: mongodb://${MONGO_ROOT_USERNAME}:${MONGO_ROOT_PASSWORD}@mongo:27017/graylog?authSource=admin
       GRAYLOG_ELASTICSEARCH_HOSTS: http://opensearch:9200
     depends_on:
       mongo:
@@ -243,9 +252,9 @@ services:
       opensearch:
         condition: service_healthy
     ports:
-      - "9009:9000"
-      - "12201:12201"
-      - "12201:12201/udp"
+      - "127.0.0.1:9009:9000"
+      - "127.0.0.1:12201:12201"
+      - "127.0.0.1:12201:12201/udp"
     volumes:
       - graylog_data:/usr/share/graylog/data
     networks:

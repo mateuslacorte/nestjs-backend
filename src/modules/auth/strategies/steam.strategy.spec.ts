@@ -87,6 +87,7 @@ describe('SteamStrategy', () => {
       const profile: SteamProfilePayload = {
         steamId: '76561198000000000',
         email: '76561198000000000@users.noreply.steamcommunity.com',
+        emailVerified: false,
         firstName: 'Gamer',
         lastName: '',
       };
@@ -156,6 +157,7 @@ describe('SteamStrategy', () => {
         email: `${steamId}@users.noreply.steamcommunity.com`,
         firstName: 'Jane',
         lastName: 'Doe',
+        emailVerified: false,
       } satisfies SteamProfilePayload);
     });
 
@@ -294,6 +296,7 @@ describe('SteamStrategy', () => {
       expect(profile).toEqual({
         steamId,
         email: `${steamId}@users.noreply.steamcommunity.com`,
+        emailVerified: false,
         firstName: 'Steam',
         lastName: '',
       });

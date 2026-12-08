@@ -26,7 +26,7 @@ jest.mock('viem/siwe', () => ({
 describe('MetamaskSiweService', () => {
     let service: MetamaskSiweService;
     let configService: { get: jest.Mock };
-    let cacheService: { set: jest.Mock; get: jest.Mock; del: jest.Mock };
+    let cacheService: { set: jest.Mock; get: jest.Mock; getAndDelete: jest.Mock; del: jest.Mock };
 
     const address = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
 
@@ -47,6 +47,7 @@ describe('MetamaskSiweService', () => {
         cacheService = {
             set: jest.fn(),
             get: jest.fn(),
+            getAndDelete: jest.fn(),
             del: jest.fn(),
         };
         service = new MetamaskSiweService(
@@ -112,7 +113,7 @@ describe('MetamaskSiweService', () => {
                 chainId: 1,
             });
             (validateSiweMessage as jest.Mock).mockReturnValue(true);
-            cacheService.get.mockResolvedValue({ issued: true });
+            cacheService.getAndDelete.mockResolvedValue({ issued: true });
             (verifyMessage as jest.Mock).mockResolvedValue(true);
         });
 
@@ -126,7 +127,7 @@ describe('MetamaskSiweService', () => {
                 metamaskId: address.toLowerCase(),
                 email: `${address.toLowerCase()}@users.noreply.metamask.local`,
             });
-            expect(cacheService.del).toHaveBeenCalledWith(
+            expect(cacheService.getAndDelete).toHaveBeenCalledWith(
                 'auth:metamask:nonce:nonce-1',
             );
         });
@@ -267,7 +268,7 @@ describe('MetamaskSiweService', () => {
         });
 
         it('throws when nonce is missing from cache', async () => {
-            cacheService.get.mockResolvedValue(null);
+            cacheService.getAndDelete.mockResolvedValue(null);
 
             await expect(
                 service.verifyAndGetProfile(message, signature),
@@ -275,7 +276,7 @@ describe('MetamaskSiweService', () => {
         });
 
         it('throws when cache has issued false', async () => {
-            cacheService.get.mockResolvedValue({ issued: false });
+            cacheService.getAndDelete.mockResolvedValue({ issued: false });
 
             await expect(
                 service.verifyAndGetProfile(message, signature),

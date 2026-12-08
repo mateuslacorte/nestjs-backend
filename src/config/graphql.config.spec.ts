@@ -10,6 +10,8 @@ describe('graphql.config', () => {
     delete process.env.GRAPHQL_INTROSPECTION;
     delete process.env.GRAPHQL_SORT_SCHEMA;
     delete process.env.GRAPHQL_PATH;
+    delete process.env.GRAPHQL_MAX_DEPTH;
+    delete process.env.GRAPHQL_MAX_COMPLEXITY;
   });
 
   afterAll(() => {
@@ -23,7 +25,19 @@ describe('graphql.config', () => {
       introspection: false,
       sortSchema: false,
       path: '/graphql',
+      maxDepth: 8,
+      maxComplexity: 1000,
     });
+  });
+
+  it('reads query limits and ignores invalid values', () => {
+    process.env.GRAPHQL_MAX_DEPTH = '5';
+    process.env.GRAPHQL_MAX_COMPLEXITY = '250';
+    expect(graphqlConfig()).toEqual(expect.objectContaining({ maxDepth: 5, maxComplexity: 250 }));
+
+    process.env.GRAPHQL_MAX_DEPTH = '0';
+    process.env.GRAPHQL_MAX_COMPLEXITY = 'lots';
+    expect(graphqlConfig()).toEqual(expect.objectContaining({ maxDepth: 8, maxComplexity: 1000 }));
   });
 
   it('treats GRAPHQL_AUTO_SCHEMA_FILE=true as boolean true', () => {
@@ -53,6 +67,8 @@ describe('graphql.config', () => {
       introspection: true,
       sortSchema: true,
       path: '/api/gql',
+      maxDepth: 8,
+      maxComplexity: 1000,
     });
   });
 

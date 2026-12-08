@@ -25,7 +25,7 @@ export class BlockedIpEntity implements IBlockedIp {
     blocked!: boolean;
 
     @Column({ type: 'timestamp with time zone', nullable: true })
-    blockedAt?: Date;
+    blockedAt?: Date | null;
 
     @Column({ type: 'timestamp with time zone' })
     lastAttemptAt!: Date;

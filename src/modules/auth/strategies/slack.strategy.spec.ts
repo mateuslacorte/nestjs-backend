@@ -52,6 +52,7 @@ describe('SlackStrategy', () => {
           ok: true,
           sub: 'U0R7JM',
           email: 'jane@example.com',
+          email_verified: true,
           given_name: 'Jane',
           family_name: 'Doe',
         },
@@ -70,6 +71,7 @@ describe('SlackStrategy', () => {
         email: 'jane@example.com',
         firstName: 'Jane',
         lastName: 'Doe',
+        emailVerified: true,
       } satisfies SlackProfilePayload);
     });
 

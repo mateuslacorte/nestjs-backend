@@ -7,6 +7,8 @@ import axios from 'axios';
 export interface LinkedinProfilePayload {
     linkedinId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -71,6 +73,7 @@ export class LinkedinStrategy extends PassportStrategy(Strategy, 'linkedin') {
         return {
             linkedinId: data.sub,
             email: data.email,
+            emailVerified: data.email_verified === true,
             firstName,
             lastName,
         };

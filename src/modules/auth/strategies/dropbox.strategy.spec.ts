@@ -51,6 +51,7 @@ describe('DropboxStrategy', () => {
                 data: {
                     account_id: 'dbid:AAH4f99T0taONIb-OurWxbNQ6ywGRopQngc',
                     email: 'user@example.com',
+                    email_verified: true,
                     name: {
                         given_name: 'Jane',
                         surname: 'Doe',
@@ -80,6 +81,7 @@ describe('DropboxStrategy', () => {
                 email: 'user@example.com',
                 firstName: 'Jane',
                 lastName: 'Doe',
+                emailVerified: true,
             } satisfies DropboxProfilePayload);
         });
 

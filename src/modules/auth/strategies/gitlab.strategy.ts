@@ -7,6 +7,8 @@ import axios from 'axios';
 export interface GitlabProfilePayload {
     gitlabId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -14,6 +16,7 @@ export interface GitlabProfilePayload {
 interface GitlabUserResponse {
     id?: number | string;
     email?: string;
+    confirmed_at?: string | null;
     name?: string;
     username?: string;
     avatar_url?: string;
@@ -64,6 +67,7 @@ export class GitlabStrategy extends PassportStrategy(Strategy, 'gitlab') {
         return {
             gitlabId: String(data.id),
             email: data.email,
+            emailVerified: Boolean(data.confirmed_at),
             firstName,
             lastName,
         };

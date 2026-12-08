@@ -53,6 +53,7 @@ describe('PatreonStrategy', () => {
                         id: 'patreon-user-123',
                         attributes: {
                             email: 'patron@example.com',
+                            is_email_verified: true,
                             first_name: 'Jane',
                             last_name: 'Doe',
                         },
@@ -67,7 +68,7 @@ describe('PatreonStrategy', () => {
             );
 
             expect(mockedAxios.get).toHaveBeenCalledWith(
-                'https://www.patreon.com/api/oauth2/v2/identity?fields%5Buser%5D=full_name,first_name,last_name,email',
+                'https://www.patreon.com/api/oauth2/v2/identity?fields%5Buser%5D=full_name,first_name,last_name,email,is_email_verified',
                 {
                     headers: { Authorization: 'Bearer access-token' },
                 },
@@ -77,6 +78,7 @@ describe('PatreonStrategy', () => {
                 email: 'patron@example.com',
                 firstName: 'Jane',
                 lastName: 'Doe',
+                emailVerified: true,
             } satisfies PatreonProfilePayload);
         });
 

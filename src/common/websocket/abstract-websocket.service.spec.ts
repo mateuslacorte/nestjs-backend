@@ -127,6 +127,28 @@ describe('AbstractWebsocketService', () => {
     });
   });
 
+  describe('disconnectUser', () => {
+    it('closes and forgets every socket of the user, leaving others alone', () => {
+      const c1 = createSocket('s1', { userId: 'u1', disconnect: jest.fn() } as Partial<AuthenticatedSocket>);
+      const c2 = createSocket('s2', { userId: 'u1', disconnect: jest.fn() } as Partial<AuthenticatedSocket>);
+      const other = createSocket('s3', { userId: 'u2', disconnect: jest.fn() } as Partial<AuthenticatedSocket>);
+      service.addClient(c1);
+      service.addClient(c2);
+      service.addClient(other);
+
+      expect(service.disconnectUser('u1')).toBe(2);
+      expect(c1.disconnect).toHaveBeenCalledWith(true);
+      expect(c2.disconnect).toHaveBeenCalledWith(true);
+      expect(other.disconnect).not.toHaveBeenCalled();
+      expect(service.getClient('s1')).toBeUndefined();
+      expect(service['userSockets'].has('u1')).toBe(false);
+    });
+
+    it('returns 0 when the user has no sockets', () => {
+      expect(service.disconnectUser('nobody')).toBe(0);
+    });
+  });
+
   describe('sendToUser', () => {
     it('sends event to all sockets of a user and returns the count', () => {
       const c1 = createSocket('s1', { userId: 'u1' });

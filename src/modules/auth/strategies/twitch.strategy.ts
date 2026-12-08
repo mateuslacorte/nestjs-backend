@@ -7,6 +7,8 @@ import axios from 'axios';
 export interface TwitchProfilePayload {
     twitchId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -78,6 +80,8 @@ export class TwitchStrategy extends PassportStrategy(Strategy, 'twitch') {
         return {
             twitchId: user.id,
             email: user.email,
+            // This provider does not tell us whether the email was confirmed.
+            emailVerified: false,
             firstName,
             lastName,
         };

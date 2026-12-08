@@ -8,8 +8,8 @@
       "subtitle": "Todas as variáveis que a API lê, agrupadas por área, com seus padrões. Copie <code>.env.example</code> para <code>.env</code> para rodar localmente; o Docker Compose usa <code>.env.docker</code>."
     },
     "production": {
-      "title": "Obrigatórias em produção",
-      "intro": "Com <code>NODE_ENV=production</code> (ou <code>APP_ENV=production</code> para os segredos JWT) a API se recusa a subir sem estas variáveis. Fora de produção elas caem em valores de desenvolvimento inseguros.",
+      "title": "Obrigatórias fora de development/test",
+      "intro": "A menos que <code>NODE_ENV</code> seja <code>development</code> ou <code>test</code> (ou seja, em <code>production</code>, <code>staging</code> ou qualquer outro valor), a API se recusa a subir sem estas variáveis. Só development e test usam valores locais inseguros.",
       "table": {
         "headers": [
           "Variável",
@@ -26,7 +26,7 @@
           ],
           [
             "<code>SESSION_SECRET</code>",
-            "Obrigatória, com pelo menos <strong>32 caracteres</strong> em qualquer ambiente (senão o boot falha). Usada pelo cookie de sessão necessário ao PKCE do X/Twitter."
+            "Obrigatória, com pelo menos <strong>32 caracteres</strong> em qualquer ambiente (senão a inicialização falha). Usada pelo cookie de sessão do PKCE do X/Twitter."
           ]
         ]
       },
@@ -100,7 +100,7 @@
           [
             "<code>MONGO_URI</code>",
             "<code>mongodb://localhost:27017/database</code>",
-            "String de conexão do MongoDB (modelo de escrita)"
+            "String de conexão do MongoDB (modelo de escrita). No Compose ela leva o usuário root e <code>authSource=admin</code>"
           ],
           [
             "<code>MONGO_POOL_MAX</code> / <code>MONGO_POOL_MIN</code>",
@@ -167,7 +167,7 @@
           [
             "<code>REDIS_PASSWORD</code>",
             "vazio",
-            "Senha (o Compose define uma)"
+            "Senha. O Compose exige uma"
           ],
           [
             "<code>REDIS_DB</code>",
@@ -241,22 +241,42 @@
           [
             "<code>JWT_SECRET</code> / <code>JWT_REFRESH_SECRET</code>",
             "fallback de dev",
-            "Veja <em>Obrigatórias em produção</em>"
+            "Veja <em>Obrigatórias fora de development/test</em>"
           ],
           [
             "<code>JWT_EXPIRATION_TIME</code>",
             "<code>1h</code>",
-            "Validade do access token"
+            "Vida do access token"
           ],
           [
             "<code>JWT_REFRESH_EXPIRATION_TIME</code>",
             "<code>7d</code>",
-            "Validade do refresh token"
+            "Vida do refresh token"
+          ],
+          [
+            "<code>JWT_SESSION_MAX_AGE</code>",
+            "<code>30d</code>",
+            "Vida máxima da sessão, contada a partir do login; renovar nunca a estende"
+          ],
+          [
+            "<code>JWT_ISSUER</code>",
+            "<code>nestjs-backend</code>",
+            "Claim <code>iss</code>, conferida em todo token"
+          ],
+          [
+            "<code>JWT_ACCESS_AUDIENCE</code> / <code>JWT_REFRESH_AUDIENCE</code>",
+            "<code>nestjs-backend:access</code> / <code>nestjs-backend:refresh</code>",
+            "Claims <code>aud</code>; impedem trocar access token por refresh token"
           ],
           [
             "<code>JWT_JITTER_SECONDS</code>",
             "<code>60</code>",
-            "0…N segundos aleatórios somados ao TTL do token para espalhar expirações"
+            "0…N segundos aleatórios somados ao TTL para espalhar as expirações"
+          ],
+          [
+            "<code>AUTH_LOCKOUT_THRESHOLD</code> / <code>AUTH_LOCKOUT_MINUTES</code>",
+            "<code>10</code> / <code>15</code>",
+            "Logins errados por e-mail ou username antes do 429, e quanto tempo o bloqueio dura (<a href=\"/auth#sessions\">detalhes</a>)"
           ],
           [
             "<code>SESSION_SECRET</code>",
@@ -267,6 +287,48 @@
             "<code>ARGON2_MEMORY_COST</code> / <code>ARGON2_TIME_COST</code> / <code>ARGON2_PARALLELISM</code>",
             "<code>19456</code> / <code>2</code> / <code>1</code>",
             "Custo do hash de senha (<a href=\"/platform/utilities#passwords\">detalhes</a>)"
+          ]
+        ]
+      }
+    },
+    "network": {
+      "title": "Rede e bloqueio de IP",
+      "table": {
+        "headers": [
+          "Variável",
+          "Padrão",
+          "Descrição"
+        ],
+        "rows": [
+          [
+            "<code>TRUSTED_PROXIES</code>",
+            "vazio (não confia em ninguém)",
+            "Proxies que podem definir <code>X-Forwarded-For</code>: IPs/CIDRs separados por vírgula, número de saltos, ou <code>true</code>"
+          ],
+          [
+            "<code>TRUST_CLOUDFLARE</code>",
+            "<code>false</code>",
+            "Usa o <code>CF-Connecting-IP</code>, mas só quando a conexão vem de um endereço da Cloudflare"
+          ],
+          [
+            "<code>SECURITY_BLOCK_THRESHOLD</code>",
+            "<code>20</code>",
+            "Rotas inexistentes por IP que disparam o bloqueio"
+          ],
+          [
+            "<code>SECURITY_BLOCK_WINDOW_MINUTES</code>",
+            "<code>10</code>",
+            "Janela de contagem dessas requisições"
+          ],
+          [
+            "<code>SECURITY_BLOCK_TTL_MINUTES</code>",
+            "<code>60</code>",
+            "Duração do bloqueio"
+          ],
+          [
+            "<code>SECURITY_IP_ALLOWLIST</code>",
+            "loopback + faixas privadas",
+            "IPs/CIDRs que nunca são bloqueados"
           ]
         ]
       }
@@ -330,7 +392,7 @@
           [
             "<code>MINIO_ACCESS_KEY</code> / <code>MINIO_SECRET_KEY</code>",
             "vazio",
-            "Credenciais"
+            "Credenciais. O Compose as exige (sem padrão <code>minioadmin</code>)"
           ],
           [
             "<code>MINIO_BUCKET</code>",
@@ -383,6 +445,11 @@
             "<code>OTEL_SERVICE_NAME</code>",
             "<code>nestjs-backend</code>",
             "Nome do serviço nos traces (<a href=\"/platform/observability#tracing\">detalhes</a>)"
+          ],
+          [
+            "<code>HEALTH_DETAILED</code>",
+            "<code>false</code>",
+            "<code>true</code> faz o <code>/health</code> listar cada dependência; sem isso ele responde só <code>{ status }</code> fora de development/test"
           ]
         ]
       }
@@ -409,17 +476,27 @@
           [
             "<code>GRAPHQL_PLAYGROUND</code>",
             "<code>false</code>",
-            "Página inicial Apollo Sandbox"
+            "Página do Apollo Sandbox; mantenha desligada em produção"
           ],
           [
             "<code>GRAPHQL_INTROSPECTION</code>",
             "<code>false</code>",
-            "Permite queries de introspecção"
+            "Permite consultas de introspecção; mantenha desligada em produção"
           ],
           [
             "<code>GRAPHQL_SORT_SCHEMA</code>",
             "<code>false</code>",
-            "Ordena o schema gerado alfabeticamente"
+            "Ordena o schema gerado em ordem alfabética"
+          ],
+          [
+            "<code>GRAPHQL_MAX_DEPTH</code>",
+            "<code>8</code>",
+            "Profundidade máxima de campos que uma query pode usar"
+          ],
+          [
+            "<code>GRAPHQL_MAX_COMPLEXITY</code>",
+            "<code>1000</code>",
+            "Máximo de campos que uma query pode selecionar (fragments contam a cada uso)"
           ]
         ]
       }

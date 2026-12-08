@@ -71,8 +71,21 @@ describe('AuthController (e2e)', () => {
   describe('POST /api/v1/auth/refresh-token', () => {
     it('valid refresh token → 200 with new tokens', async () => {
       const refreshToken = jwtService.sign(
-        { id: TEST_USER_ID, email: TEST_EMAIL, roles: ['super'], jti: 'test-jti-1' },
-        { secret: TEST_JWT_REFRESH_SECRET, expiresIn: '7d' },
+        {
+          id: TEST_USER_ID,
+          email: TEST_EMAIL,
+          roles: ['super'],
+          jti: 'test-jti-1',
+          fam: 'test-family-1',
+          authTime: Math.floor(Date.now() / 1000),
+        },
+        {
+          secret: TEST_JWT_REFRESH_SECRET,
+          expiresIn: '7d',
+          algorithm: 'HS256',
+          issuer: 'nestjs-backend',
+          audience: 'nestjs-backend:refresh',
+        },
       );
 
       pgRepo.findOne.mockResolvedValue(testUserWithPassword);

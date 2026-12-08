@@ -51,6 +51,7 @@ describe('GitlabStrategy', () => {
         data: {
           id: 12345,
           email: 'jane@example.com',
+          confirmed_at: '2024-01-01T00:00:00Z',
           name: 'Jane Doe',
           username: 'janedoe',
         },
@@ -69,6 +70,7 @@ describe('GitlabStrategy', () => {
         email: 'jane@example.com',
         firstName: 'Jane',
         lastName: 'Doe',
+        emailVerified: true,
       } satisfies GitlabProfilePayload);
     });
 

@@ -8,6 +8,11 @@ import { AuthGuard } from '@nestjs/passport';
 import { ConfigService } from '@nestjs/config';
 import { AppRequest, requestPath } from '@common/http/app-http';
 import { isAllowedOAuthRedirect } from '../utils/oauth-redirect-allowlist.util';
+import {
+    issueOAuthState,
+    OAuthStateCookieOptions,
+    verifyOAuthState,
+} from '../utils/oauth-state.util';
 
 @Injectable()
 export class SteamAuthGuard extends AuthGuard('steam') {
@@ -17,22 +22,38 @@ export class SteamAuthGuard extends AuthGuard('steam') {
 
     canActivate(context: ExecutionContext) {
         this.assertEnabled();
+        const http = context.switchToHttp();
+        const req = http.getRequest<AppRequest>();
+        if (requestPath(req).includes('/steam/callback') ||
+            typeof req.query?.['openid.mode'] === 'string') {
+            // Reject callbacks that did not start in this browser (login CSRF).
+            verifyOAuthState(req, http.getResponse(), 'steam', req.query.state, this.stateCookieOptions());
+        }
         return super.canActivate(context);
+    }
+
+    private stateCookieOptions(): OAuthStateCookieOptions {
+        return {
+            environment: this.configService.get<string>('app.environment'),
+        };
     }
 
     getAuthenticateOptions(context: ExecutionContext) {
         const req = context.switchToHttp().getRequest<AppRequest>();
         const isCallback =
             requestPath(req).includes('/steam/callback') ||
-            typeof req.query['openid.mode'] === 'string';
+            typeof req.query?.['openid.mode'] === 'string';
         if (isCallback) {
             return {};
         }
 
         const redirect = this.resolveRedirect(req);
         return {
-            state: Buffer.from(JSON.stringify({ r: redirect }), 'utf8').toString(
-                'base64url',
+            state: issueOAuthState(
+                context.switchToHttp().getResponse(),
+                'steam',
+                redirect,
+                this.stateCookieOptions(),
             ),
         };
     }

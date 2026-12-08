@@ -1,4 +1,5 @@
 import {InjectRepository} from "@nestjs/typeorm";
+import { containsPattern, LIKE_ESCAPE_CLAUSE } from '@common/database/like.util';
 import {ConflictException, Injectable, NotFoundException, Optional} from "@nestjs/common";
 import {UserEntity} from "@modules/users/entities/user.entity";
 import {Brackets, FindOptionsWhere, Not, Repository} from "typeorm";
@@ -266,13 +267,13 @@ export class UserPostgresRepository {
         }
 
         if (filter.q?.trim()) {
-            const q = `%${filter.q.trim()}%`;
+            const q = containsPattern(filter.q.trim());
             qb.andWhere(
                 new Brackets((sub) => {
-                    sub.where('u.email ILIKE :q', { q })
-                        .orWhere('u.username ILIKE :q', { q })
-                        .orWhere('u.firstName ILIKE :q', { q })
-                        .orWhere('u.lastName ILIKE :q', { q });
+                    sub.where(`u.email ILIKE :q ${LIKE_ESCAPE_CLAUSE}`, { q })
+                        .orWhere(`u.username ILIKE :q ${LIKE_ESCAPE_CLAUSE}`, { q })
+                        .orWhere(`u.firstName ILIKE :q ${LIKE_ESCAPE_CLAUSE}`, { q })
+                        .orWhere(`u.lastName ILIKE :q ${LIKE_ESCAPE_CLAUSE}`, { q });
                 }),
             );
         }
@@ -584,27 +585,46 @@ export class UserPostgresRepository {
     }
 
     /**
-     * Find a user by email verification token
-     * @param token - The email verification token
-     * @returns The user or null if not found
+     * Atomically consumes an email verification token (stored as sha256):
+     * clears it, activates the account and marks the email verified, in one UPDATE.
+     * A second call with the same token matches nothing.
+     * @returns The user id, or null when the token is unknown, used or expired
      */
     @NoCache()
-    async findByEmailVerificationToken(token: string): Promise<IUser | null> {
-        const user = await this.userRepository.findOne({
-            where: { emailVerificationToken: token }
-        });
-        return user ? this.omitPassword(user) : null;
+    async consumeEmailVerificationToken(tokenHash: string): Promise<string | null> {
+        const result = await this.userRepository
+            .createQueryBuilder()
+            .update(UserEntity)
+            .set({
+                emailVerificationToken: null,
+                emailVerificationExpires: null,
+                isActive: true,
+                emailVerified: true,
+            })
+            .where('"emailVerificationToken" = :hash AND "emailVerificationExpires" > now()', { hash: tokenHash })
+            .returning(['id'])
+            .execute();
+        const id = (result.raw as Array<{ id: string }> | undefined)?.[0]?.id ?? null;
+        if (id) this.cacheService?.delPattern("typeorm:users:user:*");
+        return id;
     }
 
     /**
-     * Find a user by password reset token
-     * @param token - The password reset token
-     * @returns The user or null if not found
+     * Atomically consumes a password reset token (stored as sha256).
+     * @returns The user id, or null when the token is unknown, used or expired
      */
     @NoCache()
-    async findByPasswordToken(token: string): Promise<IUser | null> {
-        const user = await this.userRepository.findOne({ where: { passwordResetToken: token } });
-        return user ? this.omitPassword(user) : null;
+    async consumePasswordResetToken(tokenHash: string): Promise<string | null> {
+        const result = await this.userRepository
+            .createQueryBuilder()
+            .update(UserEntity)
+            .set({ passwordResetToken: null, passwordResetExpires: null })
+            .where('"passwordResetToken" = :hash AND "passwordResetExpires" > now()', { hash: tokenHash })
+            .returning(['id'])
+            .execute();
+        const id = (result.raw as Array<{ id: string }> | undefined)?.[0]?.id ?? null;
+        if (id) this.cacheService?.delPattern("typeorm:users:user:*");
+        return id;
     }
 
     /**

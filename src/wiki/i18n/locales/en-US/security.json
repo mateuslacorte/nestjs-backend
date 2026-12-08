@@ -17,7 +17,7 @@
         "items": [
           "CatchAllController registers invalid-route attempts (production/staging only)",
           "BlockedIpPostgresRepository is the active store; Mongo repo is CQRS-ready / unused",
-          "After MAX_ATTEMPTS, the IP is blocked (403 on further hits)",
+          "After SECURITY_BLOCK_THRESHOLD (20) invalid-route hits within SECURITY_BLOCK_WINDOW_MINUTES (10), the IP gets 403 for SECURITY_BLOCK_TTL_MINUTES (60). Allowlisted ranges are never blocked.",
           "Admin API: list, unblock, reset, remove — JWT + Role.SUPER",
           "Audit logging via @Audit — see the Audit logging guide under Security"
         ]
@@ -43,7 +43,7 @@
         "items": [
           "Unknown API path hits CatchAllController",
           "registerInvalidRouteAttempt(ip, path, userAgent)",
-          "If attempts ≥ MAX_ATTEMPTS → blocked = true → 403",
+          "If attempts ≥ SECURITY_BLOCK_THRESHOLD inside the window → blocked = true → 403 until the block expires",
           "Otherwise → 404 JSON { message: \"Route not found\" }"
         ]
       },
@@ -62,7 +62,9 @@
       "constants": {
         "title": "Constants",
         "items": [
-          "MAX_ATTEMPTS = 1 (block after this many invalid-route hits)",
+          "SECURITY_BLOCK_THRESHOLD = 20 invalid-route hits within SECURITY_BLOCK_WINDOW_MINUTES = 10 blocks the IP",
+          "SECURITY_BLOCK_TTL_MINUTES = 60: a block expires on its own after this time (lifted on the next request)",
+          "SECURITY_IP_ALLOWLIST: IPs/CIDRs never blocked (default: loopback and private ranges, so a proxy or Docker gateway is never blocked by mistake)",
           "MAX_PATHS_STORED = 20 (last paths kept on the record)"
         ]
       },
@@ -108,7 +110,7 @@
     },
     "alert": {
       "title": "Docker / production note",
-      "description": "With <code class=\"px-1 py-0.5 bg-amber-100 rounded\">NODE_ENV=production</code> (as in <code class=\"px-1 py-0.5 bg-amber-100 rounded\">.env.docker</code>), the catch-all is active. Hitting unknown API paths can block your IP after MAX_ATTEMPTS. Use the admin API (super role) to unblock, or clear the <code class=\"px-1 py-0.5 bg-amber-100 rounded\">blocked_ips</code> table."
+      "description": "With <code class=\"px-1 py-0.5 bg-amber-100 rounded\">NODE_ENV=production</code> (as in <code class=\"px-1 py-0.5 bg-amber-100 rounded\">.env.docker</code>), the catch-all is active: 20 unknown API paths within 10 minutes block the IP for an hour. Loopback and private ranges are allowlisted by default (<code class=\"px-1 py-0.5 bg-amber-100 rounded\">SECURITY_IP_ALLOWLIST</code>), so local testing and Docker gateways are not blocked. Use the admin API (super role) to unblock earlier."
     }
   }
 }

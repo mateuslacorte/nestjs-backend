@@ -6,6 +6,8 @@ import { Strategy, Profile } from '@superfaceai/passport-twitter-oauth2';
 export interface TwitterProfilePayload {
     twitterId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -63,6 +65,8 @@ export class TwitterStrategy extends PassportStrategy(Strategy, 'twitter') {
         const payload: TwitterProfilePayload = {
             twitterId: profile.id,
             email,
+            // X only exposes confirmed_email for addresses it has confirmed.
+            emailVerified: Boolean(json?.confirmed_email) && json?.confirmed_email === email,
             firstName,
             lastName,
         };

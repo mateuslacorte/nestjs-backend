@@ -52,7 +52,7 @@ describe('ChangePasswordDto', () => {
       confirmNewPassword: 'Ab1@',
     });
     expect(messages(errors, 'newPassword')).toEqual(
-      expect.arrayContaining(['New password must be at least 8 characters long']),
+      expect.arrayContaining(['Password must be at least 8 characters long']),
     );
   });
 
@@ -64,22 +64,18 @@ describe('ChangePasswordDto', () => {
     });
     expect(messages(errors, 'newPassword')).toEqual(
       expect.arrayContaining([
-        'Password must contain at least 1 uppercase letter, 1 lowercase letter, 1 number, and 1 special character',
+        'Invalid password format',
       ]),
     );
   });
 
-  it('rejects newPassword with disallowed special characters', async () => {
+  it('accepts newPassword with # as the special character', async () => {
     const errors = await validateDto({
       ...validBase,
       newPassword: 'NewStr0ng#Pass1',
       confirmNewPassword: 'NewStr0ng#Pass1',
     });
-    expect(messages(errors, 'newPassword')).toEqual(
-      expect.arrayContaining([
-        'Password must contain at least 1 uppercase letter, 1 lowercase letter, 1 number, and 1 special character',
-      ]),
-    );
+    expect(messages(errors, 'newPassword')).toEqual([]);
   });
 
   it('accepts newPassword using allowed special characters only', async () => {

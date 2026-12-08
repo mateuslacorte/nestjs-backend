@@ -7,6 +7,8 @@ import axios from 'axios';
 export interface DiscordProfilePayload {
     discordId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -67,6 +69,7 @@ export class DiscordStrategy extends PassportStrategy(Strategy, 'discord') {
         return {
             discordId: data.id,
             email: data.email,
+            emailVerified: data.verified === true,
             firstName,
             lastName,
         };

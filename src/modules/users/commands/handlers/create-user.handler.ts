@@ -15,7 +15,7 @@ export class CreateUserHandler implements ICommandHandler<CreateUserCommand, IUs
   ) {}
 
   async execute(command: CreateUserCommand): Promise<IUser> {
-    await this.opStatus.pending(command.operationId);
+    await this.opStatus.pending(command.operationId, command.actorId);
     try {
       const user = await this.mongoRepo.create(command.dto, false);
       console.debug(`User created in Mongo: ${user.id}`);

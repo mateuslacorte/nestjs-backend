@@ -12,6 +12,10 @@ describe('jwt.config', () => {
     delete process.env.JWT_REFRESH_SECRET;
     delete process.env.JWT_REFRESH_EXPIRATION_TIME;
     delete process.env.JWT_JITTER_SECONDS;
+    delete process.env.JWT_SESSION_MAX_AGE;
+    delete process.env.JWT_ISSUER;
+    delete process.env.JWT_ACCESS_AUDIENCE;
+    delete process.env.JWT_REFRESH_AUDIENCE;
   });
 
   afterAll(() => {
@@ -25,6 +29,10 @@ describe('jwt.config', () => {
       refreshSecret: 'fallback-refresh-secret-key',
       refreshExpirationTime: '7d',
       jitterSeconds: 60,
+      sessionMaxAge: '30d',
+      issuer: 'nestjs-backend',
+      accessAudience: 'nestjs-backend:access',
+      refreshAudience: 'nestjs-backend:refresh',
     });
   });
 
@@ -34,6 +42,10 @@ describe('jwt.config', () => {
     process.env.JWT_REFRESH_SECRET = 'refresh';
     process.env.JWT_REFRESH_EXPIRATION_TIME = '30d';
     process.env.JWT_JITTER_SECONDS = '120';
+    process.env.JWT_SESSION_MAX_AGE = '14d';
+    process.env.JWT_ISSUER = 'iss';
+    process.env.JWT_ACCESS_AUDIENCE = 'aud-a';
+    process.env.JWT_REFRESH_AUDIENCE = 'aud-r';
 
     expect(jwtConfig()).toEqual({
       secret: 'access',
@@ -41,6 +53,10 @@ describe('jwt.config', () => {
       refreshSecret: 'refresh',
       refreshExpirationTime: '30d',
       jitterSeconds: 120,
+      sessionMaxAge: '14d',
+      issuer: 'iss',
+      accessAudience: 'aud-a',
+      refreshAudience: 'aud-r',
     });
   });
 
@@ -59,7 +75,7 @@ describe('jwt.config', () => {
     process.env.NODE_ENV = 'production';
 
     expect(() => jwtConfig()).toThrow(
-      'JWT_SECRET must be set in production (no insecure fallback)',
+      'JWT_SECRET must be set outside development/test (NODE_ENV=production; no insecure fallback)',
     );
   });
 
@@ -68,8 +84,14 @@ describe('jwt.config', () => {
     process.env.JWT_SECRET = 'access-secret';
 
     expect(() => jwtConfig()).toThrow(
-      'JWT_REFRESH_SECRET must be set in production (no insecure fallback)',
+      'JWT_REFRESH_SECRET must be set outside development/test (NODE_ENV=production; no insecure fallback)',
     );
+  });
+
+  it('throws in staging when JWT_SECRET is missing (fails closed like production)', () => {
+    process.env.NODE_ENV = 'staging';
+
+    expect(() => jwtConfig()).toThrow('JWT_SECRET must be set outside development/test (NODE_ENV=staging');
   });
 
   it('parses JWT_JITTER_SECONDS=0 as 0', () => {

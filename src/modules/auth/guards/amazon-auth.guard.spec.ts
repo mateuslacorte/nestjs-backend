@@ -2,6 +2,7 @@ import {
     BadRequestException,
     ExecutionContext,
     ServiceUnavailableException,
+    UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppRequest } from '@common/http/app-http';
@@ -15,10 +16,14 @@ function createConfigService(
     } as unknown as ConfigService;
 }
 
-function createHttpContext(req: Partial<AppRequest>): ExecutionContext {
+function createHttpContext(
+    req: Partial<AppRequest>,
+    res: { setCookie: jest.Mock; clearCookie: jest.Mock } = { setCookie: jest.fn(), clearCookie: jest.fn() },
+): ExecutionContext {
     return {
         switchToHttp: () => ({
             getRequest: () => req as AppRequest,
+            getResponse: () => res,
         }),
         getHandler: jest.fn(),
         getClass: jest.fn(),
@@ -78,6 +83,35 @@ describe('AmazonAuthGuard', () => {
             expect(result).toBe(true);
             expect(superCanActivate).toHaveBeenCalledWith(context);
         });
+
+        it('rejects a callback without the state cookie (login CSRF)', () => {
+            const context = createHttpContext({
+                path: '/api/v1/auth/amazon/callback',
+                
+                query: { state: 'forged' },
+                cookies: {},
+            } as Partial<AppRequest>);
+
+            expect(() => guard.canActivate(context)).toThrow(UnauthorizedException);
+            expect(superCanActivate).not.toHaveBeenCalled();
+        });
+
+        it('accepts a callback whose state matches the cookie set at login start', () => {
+            const res = { setCookie: jest.fn(), clearCookie: jest.fn() };
+            const start = createHttpContext({ path: '/api/v1/auth/amazon', query: {} }, res);
+            const { state } = guard.getAuthenticateOptions(start) as { state: string };
+            const [cookieName, nonce] = res.setCookie.mock.calls[0];
+
+            const callback = createHttpContext({
+                path: '/api/v1/auth/amazon/callback',
+                
+                query: { state: state },
+                cookies: { [cookieName]: nonce },
+            } as Partial<AppRequest>);
+
+            expect(guard.canActivate(callback)).toBe(true);
+            expect(superCanActivate).toHaveBeenCalledWith(callback);
+        });
     });
 
     describe('getAuthenticateOptions', () => {
@@ -104,7 +138,7 @@ describe('AmazonAuthGuard', () => {
                 ),
             );
 
-            expect(state).toEqual({ r: redirect });
+            expect(state).toEqual({ r: redirect, n: expect.any(String) });
         });
 
         it('throws BadRequestException when redirect is not in allowlist', () => {

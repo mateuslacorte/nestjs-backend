@@ -12,6 +12,8 @@ import { GraylogLoggerService } from '@common/graylog/graylog-logger.service';
 import { WikiRenderService } from './wiki/wiki-render.service';
 import { CorsIoAdapter } from '@common/websocket/cors-io.adapter';
 import { isOriginAllowed } from '@config/cors-origins.util';
+import { isDevLikeEnvironment } from '@config/environment.util';
+import { parseTrustProxy } from '@config/security.config';
 import * as crypto from 'crypto';
 import { join } from 'path';
 import { existsSync } from 'fs';
@@ -33,7 +35,8 @@ const STATIC_CACHE_CONTROL =
 async function bootstrap() {
     const app = await NestFactory.create<NestFastifyApplication>(
         AppModule,
-        new FastifyAdapter({ trustProxy: true }),
+        // Only trust X-Forwarded-For from configured proxies; otherwise clients could spoof their IP.
+        new FastifyAdapter({ trustProxy: parseTrustProxy(process.env.TRUSTED_PROXIES) }),
     );
     const configService = app.get(ConfigService);
     const apiPrefix = configService.get<string>('app.apiPrefix') || 'api/v1';
@@ -112,14 +115,16 @@ async function bootstrap() {
     // Session required for X/Twitter OAuth 2.0 PKCE (code_verifier).
     // SameSite=Lax is required so the cookie is sent on the top-level return
     // from twitter.com (Strict would break PKCE).
-    const isProduction =
-        configService.get<string>('app.environment') === 'production';
+    // Every environment except development/test (production, staging, …) fails closed.
+    const isProduction = !isDevLikeEnvironment(
+        configService.get<string>('app.environment') || 'development',
+    );
     let sessionSecret =
         configService.get<string>('SESSION_SECRET') ||
         process.env.SESSION_SECRET;
     if (!sessionSecret?.trim()) {
         if (isProduction) {
-            throw new Error('SESSION_SECRET must be set in production');
+            throw new Error('SESSION_SECRET must be set outside development/test');
         }
         // Non-production only: use a fixed dev string. Never fall back to the
         // JWT secret — a compromised JWT key must not also compromise sessions.

@@ -51,6 +51,7 @@ describe('DiscordStrategy', () => {
         data: {
           id: '123456789012345678',
           email: 'jane@example.com',
+          verified: true,
           global_name: 'Jane Doe',
           username: 'janedoe',
         },
@@ -69,6 +70,7 @@ describe('DiscordStrategy', () => {
         email: 'jane@example.com',
         firstName: 'Jane',
         lastName: 'Doe',
+        emailVerified: true,
       } satisfies DiscordProfilePayload);
     });
 

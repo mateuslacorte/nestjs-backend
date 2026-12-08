@@ -2,6 +2,7 @@ import { Injectable, OnApplicationShutdown, OnModuleInit } from '@nestjs/common'
 import { Server } from 'socket.io';
 import { AbstractWebsocketService } from './abstract-websocket.service';
 import { RedisPubSubService } from '@common/pubsub/redis-pubsub.service';
+import { SESSION_REVOKED_CHANNEL } from '@common/auth/token-revocation.service';
 
 export const WS_CHANNEL_DOMAIN = 'pubsub:events:domain';
 
@@ -37,6 +38,14 @@ export class WebsocketService extends AbstractWebsocketService implements OnModu
           operationId: msg.operationId,
           ...((msg.payload as object) ?? {}),
         });
+      }
+    });
+
+    await this.pubSub.subscribe(SESSION_REVOKED_CHANNEL, (msg) => {
+      const userId = (msg.payload as { userId?: string } | undefined)?.userId;
+      if (userId) {
+        const closed = this.disconnectUser(userId);
+        console.debug(`Sessions revoked for ${userId}: closed ${closed} socket(s)`);
       }
     });
 

@@ -76,7 +76,7 @@
       "intro": "Todo endpoint de escrita assíncrona (<code>POST</code>, <code>PATCH</code>, <code>DELETE</code> em <code>/users</code>) responde do mesmo jeito. Erros detectados durante a escrita no MongoDB (validação, conflitos <code>409</code>, <code>404</code> em update/delete) continuam voltando de forma síncrona como erros HTTP normais; só o resultado da projeção precisa de um canal de confirmação.",
       "acceptedTitle": "1. A escrita é aceita",
       "pollTitle": "2a. Consulte a operação (polling)",
-      "pollIntro": "Exige JWT (qualquer papel). Faça polling com backoff (ex.: 250 ms, 500 ms, 1 s…) até <code>status</code> deixar de ser <code>pending</code>.",
+      "pollIntro": "Exige JWT. Só quem iniciou a operação (ou um <code>SUPER</code>) consegue lê-la; qualquer outro recebe <code>404</code>, como se o id não existisse. Faça polling com backoff (ex.: 250 ms, 500 ms, 1 s…) até <code>status</code> deixar de ser <code>pending</code>.",
       "statusTable": {
         "headers": [
           "status",
@@ -115,7 +115,7 @@
       "p1": "Services chamam <code>queryBus.execute(new FindUserByIdQuery(id))</code> em vez de ir direto ao repositório. Os query handlers envolvem o PostgreSQL com um cache <a href=\"/platform/cache#swr\">stale-while-revalidate</a>:",
       "items": [
         "<code>FindUserByIdQuery</code> → cache SWR (fresco 60 s, stale 300 s) → PostgreSQL. Passar <code>includePassword</code> ignora o cache.",
-        "<code>SearchUsersQuery</code> → paginação por cursor (padrão 50, máximo 100 por página), com <code>q</code> e <code>isActive</code> opcionais.",
+        "<code>SearchUsersQuery</code> → paginação por cursor (padrão 50, máximo 100 por página), com <code>q</code> (no máximo 100 caracteres, senão <code>400</code>; <code>%</code> e <code>_</code> valem literalmente) e <code>isActive</code> opcionais.",
         "Event handlers invalidam com <code>delPattern('swr:*:users:findById:{id}')</code>, limpando todos os namespaces (global, por tenant) de uma vez."
       ]
     },

@@ -14,11 +14,12 @@
     "^@shared/(.*)$": "<rootDir>/src/shared/$1",
     "^@config/(.*)$": "<rootDir>/src/config/$1"
   },
-  "transformIgnorePatterns": ["/node_modules/(?!@nestjs/cqrs|uuid)"],
+  "transformIgnorePatterns": ["/node_modules/(?!@nestjs/cqrs|uuid|path-to-regexp|@fastify/middie/node_modules/path-to-regexp)"],
   "transform": {
     "^.+\\.(t|j)s$": ["ts-jest", {
       "tsconfig": {
         "rootDir": ".",
+        "allowJs": true,
         "esModuleInterop": true,
         "experimentalDecorators": true,
         "emitDecoratorMetadata": true,

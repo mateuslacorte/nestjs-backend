@@ -172,6 +172,23 @@ describe('GraylogInterceptor', () => {
     );
   });
 
+  it('logs the path without the query string', async () => {
+    const context = createExecutionContext({
+      method: 'GET',
+      url: '/api/v1/users?q=jane@example.com&token=abc',
+      query: { q: 'jane@example.com', token: 'abc' },
+    });
+    await firstValueFrom(interceptor.intercept(context, { handle: () => of({}) }));
+
+    expect(graylogService.log).toHaveBeenCalledWith(
+      'Request: GET /api/v1/users',
+      expect.objectContaining({
+        url: '/api/v1/users',
+        query: { q: 'j***@example.com', token: '[REDACTED]' },
+      }),
+    );
+  });
+
   it('redacts sensitive fields in request and response bodies', async () => {
     const context = createExecutionContext({
       method: 'POST',
@@ -189,7 +206,7 @@ describe('GraylogInterceptor', () => {
       1,
       'Request: POST /api/auth/login',
       expect.objectContaining({
-        body: { email: 'user@example.com', password: '[REDACTED]' },
+        body: { email: 'u***@example.com', password: '[REDACTED]' },
       }),
     );
     expect(graylogService.log).toHaveBeenNthCalledWith(

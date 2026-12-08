@@ -33,7 +33,7 @@
     },
     "dockerCompose": {
       "title": "1. Docker Compose",
-      "intro": "The <code class=\"px-1 py-0.5 bg-gray-100 rounded\">.env.docker</code> file already points to internal hosts (postgres, mongo, redis, kafka, mailhog, graylog) and test passwords. Containers use stable <code class=\"px-1 py-0.5 bg-gray-100 rounded\">container_name</code> values (no <code class=\"px-1 py-0.5 bg-gray-100 rounded\">-1</code> suffix).",
+      "intro": "The <code class=\"px-1 py-0.5 bg-gray-100 rounded\">.env.docker</code> file points to the internal hosts (postgres, mongo, redis, kafka, mailhog, graylog). Compose refuses to start until every secret is set there: <code class=\"px-1 py-0.5 bg-gray-100 rounded\">POSTGRES_PASSWORD</code>, <code class=\"px-1 py-0.5 bg-gray-100 rounded\">MONGO_ROOT_USERNAME</code>/<code class=\"px-1 py-0.5 bg-gray-100 rounded\">MONGO_ROOT_PASSWORD</code>, <code class=\"px-1 py-0.5 bg-gray-100 rounded\">REDIS_PASSWORD</code>, <code class=\"px-1 py-0.5 bg-gray-100 rounded\">MINIO_ACCESS_KEY</code>/<code class=\"px-1 py-0.5 bg-gray-100 rounded\">MINIO_SECRET_KEY</code>, <code class=\"px-1 py-0.5 bg-gray-100 rounded\">KAFKA_UI_USERNAME</code>/<code class=\"px-1 py-0.5 bg-gray-100 rounded\">KAFKA_UI_PASSWORD</code>, <code class=\"px-1 py-0.5 bg-gray-100 rounded\">GRAYLOG_PASSWORD_SECRET</code> and <code class=\"px-1 py-0.5 bg-gray-100 rounded\">GRAYLOG_ROOT_PASSWORD_SHA2</code>. There are no default passwords. Only the API is published on every interface; the infrastructure ports listen on <code class=\"px-1 py-0.5 bg-gray-100 rounded\">127.0.0.1</code> only. MongoDB now runs with a root user: a data volume created before this change has no user, so recreate it with <code class=\"px-1 py-0.5 bg-gray-100 rounded\">docker compose down -v</code> (this erases local data) or create the user by hand. Containers use stable <code class=\"px-1 py-0.5 bg-gray-100 rounded\">container_name</code> values (no <code class=\"px-1 py-0.5 bg-gray-100 rounded\">-1</code> suffix).",
       "codeHeader": {
         "language": "Bash",
         "context": "Terminal"
@@ -42,17 +42,17 @@
         "title": "Services and ports",
         "api": "API · /swagger · / · /health",
         "mailhog": "MailHog UI (SMTP 1025)",
-        "minio": "MinIO API / Console",
-        "graylog": "Graylog UI (GELF 12201)",
+        "minio": "MinIO API / Console (MINIO_ACCESS_KEY / MINIO_SECRET_KEY)",
+        "graylog": "Graylog UI (GELF 12201; admin password is the one hashed into GRAYLOG_ROOT_PASSWORD_SHA2)",
         "postgres": "PostgreSQL",
-        "mongo": "MongoDB",
+        "mongo": "MongoDB (root user from MONGO_ROOT_USERNAME / MONGO_ROOT_PASSWORD, authSource=admin)",
         "redis": "Redis (password from REDIS_PASSWORD)",
         "kafka": "Internal Kafka: kafka:9092 (KRaft mode, no Zookeeper)",
-        "kafkaUi": "Kafka UI"
+        "kafkaUi": "Kafka UI (login with KAFKA_UI_USERNAME / KAFKA_UI_PASSWORD)"
       },
       "healthcheck": {
         "title": "HEALTHCHECK",
-        "description": "The API image runs a health check against <code class=\"px-1 py-0.5 bg-green-100 rounded\">GET /health</code>, which includes ping + Postgres/Mongo pool metadata."
+        "description": "The API image runs a health check against <code class=\"px-1 py-0.5 bg-green-100 rounded\">GET /health</code>. Outside development it answers only <code class=\"px-1 py-0.5 bg-green-100 rounded\">{ \"status\": \"ok\" }</code>; set <code class=\"px-1 py-0.5 bg-green-100 rounded\">HEALTH_DETAILED=true</code> to include the Postgres/Mongo pool metadata."
       }
     },
     "projectSetup": {

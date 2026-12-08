@@ -3,7 +3,7 @@ export interface IBlockedIp {
     ip: string;
     attempts: number;
     blocked: boolean;
-    blockedAt?: Date;
+    blockedAt?: Date | null;
     lastAttemptAt: Date;
     paths: string[];           // Most recent attempted routes
     userAgent?: string;

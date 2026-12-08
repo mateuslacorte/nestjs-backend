@@ -6,6 +6,8 @@ import {
 } from '@common/http/app-http';
 import { GraylogService } from './graylog.service';
 import { WikiRenderService } from '../../wiki/wiki-render.service';
+import { CorrelationContext } from '@common/correlation/correlation-context';
+import { redactValue, stripQuery } from './log-redaction.util';
 
 @Catch()
 export class GraylogExceptionFilter implements ExceptionFilter {
@@ -22,20 +24,25 @@ export class GraylogExceptionFilter implements ExceptionFilter {
         const status = exception instanceof HttpException
             ? exception.getStatus()
             : HttpStatus.INTERNAL_SERVER_ERROR;
-        const message = exception instanceof Error ? exception.message : 'Internal server error';
+        const correlationId = CorrelationContext.get();
+        // Only HttpExceptions carry messages meant for clients. Anything else
+        // (driver errors, stack details, SQL) stays in the log.
+        const message = exception instanceof HttpException
+            ? exception.message
+            : 'Internal server error';
+        const logMessage = exception instanceof Error ? exception : String(exception);
+        const safePath = stripQuery(request.url);
 
-        this.graylogService.error(
-            exception instanceof Error ? exception : message,
-            {
-                path: request.url,
-                method: request.method,
-                body: request.body,
-                query: request.query,
-                params: request.params,
-                headers: this.extractSafeHeaders(request.headers),
-                status,
-            },
-        );
+        this.graylogService.error(logMessage, {
+            path: safePath,
+            method: request.method,
+            body: redactValue(request.body),
+            query: redactValue(request.query),
+            params: redactValue(request.params),
+            headers: this.extractSafeHeaders(request.headers),
+            status,
+            correlationId,
+        });
 
         const path = requestOriginalUrl(request);
 
@@ -59,8 +66,9 @@ export class GraylogExceptionFilter implements ExceptionFilter {
         response.status(status).send({
             statusCode: status,
             timestamp: new Date().toISOString(),
-            path: request.url,
+            path: safePath,
             message,
+            ...(correlationId ? { correlationId } : {}),
         });
     }
 
@@ -83,7 +91,9 @@ export class GraylogExceptionFilter implements ExceptionFilter {
 
         for (const name of safeHeaderNames) {
             if (headers[name]) {
-                result[name] = String(headers[name]);
+                result[name] = name === 'referer'
+                    ? stripQuery(String(headers[name]))
+                    : String(headers[name]);
             }
         }
 

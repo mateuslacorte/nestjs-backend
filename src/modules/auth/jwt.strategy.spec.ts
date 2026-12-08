@@ -94,7 +94,7 @@ describe('JwtStrategy', () => {
       });
       expect(result).not.toHaveProperty('googleId');
       expect(result).not.toHaveProperty('activeDirectoryId');
-      expect(authService.validateUserById).toHaveBeenCalledWith('user-1');
+      expect(authService.validateUserById).toHaveBeenCalledWith('user-1', { jti: undefined, iat: undefined });
     });
 
     it('throws Error with Unauthorized message when user is not found', async () => {
@@ -104,7 +104,7 @@ describe('JwtStrategy', () => {
       await expect(strategy.validate({ id: 'missing', email: 'missing@example.com', roles: [] })).rejects.toThrow(
         'Unauthorized',
       );
-      expect(authService.validateUserById).toHaveBeenCalledWith('missing');
+      expect(authService.validateUserById).toHaveBeenCalledWith('missing', { jti: undefined, iat: undefined });
     });
   });
 });

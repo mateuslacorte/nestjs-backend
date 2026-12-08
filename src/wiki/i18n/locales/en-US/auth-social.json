@@ -145,7 +145,8 @@
         "Only allowlist redirects you control — open redirects are rejected",
         "Treat exchange codes as secrets: one-time, short TTL; never log them",
         "POST /auth/exchange is shared across providers; it returns 503 if all social providers are disabled",
-        "Existing accounts with the same verified email are linked (provider id attached; roles unchanged)",
+        "An existing account with the same email is linked (provider id attached, roles unchanged) only when the provider says it verified the email <strong>and</strong> the local account has a verified email. Otherwise the callback answers <strong>409</strong> and the user must sign in with the original method. Providers that report verification: Google, GitHub (primary verified address), Discord, Apple, LinkedIn, Slack, Atlassian, Dropbox, Bitbucket, GitLab, X (<code class=\"px-1 py-0.5 bg-gray-100 rounded\">confirmed_email</code>), Patreon and AD (the <code class=\"px-1 py-0.5 bg-gray-100 rounded\">mail</code> attribute). Facebook, Figma, Twitch and Amazon accounts never link to existing ones.",
+        "Login CSRF protection: the start URL sets an HttpOnly cookie <code class=\"px-1 py-0.5 bg-gray-100 rounded\">oauth_state_&lt;provider&gt;</code> (10 minutes) with a random nonce that also travels in the OAuth <code class=\"px-1 py-0.5 bg-gray-100 rounded\">state</code>. The callback answers <strong>401</strong> when they do not match, so the browser must keep cookies between start and callback. Apple's callback is a cross-site POST, so its cookie is <code class=\"px-1 py-0.5 bg-gray-100 rounded\">SameSite=None; Secure</code> and needs HTTPS. X / Twitter keeps the state in the server session (PKCE).",
         "All provider strategies throw <code class=\"px-1 py-0.5 bg-gray-100 rounded\">UnauthorizedException</code> when the IdP returns no id or email — the callback returns <strong>HTTP 401</strong>, never 500"
       ]
     },

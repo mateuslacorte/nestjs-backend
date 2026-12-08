@@ -1,4 +1,5 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { normalizeSearchQuery } from '@common/database/like.util';
 import {
     ApiBearerAuth,
     ApiOperation,
@@ -70,7 +71,7 @@ export class AuditController {
         return this.auditService.search({
             cursor,
             limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
-            q,
+            q: normalizeSearchQuery(q),
             ip,
             success: parsedSuccess,
             action,

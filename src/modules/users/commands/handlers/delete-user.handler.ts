@@ -15,7 +15,7 @@ export class DeleteUserHandler implements ICommandHandler<DeleteUserCommand, IUs
   ) {}
 
   async execute(command: DeleteUserCommand): Promise<IUser> {
-    await this.opStatus.pending(command.operationId);
+    await this.opStatus.pending(command.operationId, command.actorId);
     try {
       const user = await this.mongoRepo.remove(command.id);
       console.debug(`User deleted from Mongo: ${command.id}`);

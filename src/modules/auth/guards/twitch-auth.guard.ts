@@ -8,6 +8,11 @@ import { AuthGuard } from '@nestjs/passport';
 import { ConfigService } from '@nestjs/config';
 import { AppRequest, requestPath } from '@common/http/app-http';
 import { isAllowedOAuthRedirect } from '../utils/oauth-redirect-allowlist.util';
+import {
+    issueOAuthState,
+    OAuthStateCookieOptions,
+    verifyOAuthState,
+} from '../utils/oauth-state.util';
 
 @Injectable()
 export class TwitchAuthGuard extends AuthGuard('twitch') {
@@ -17,7 +22,19 @@ export class TwitchAuthGuard extends AuthGuard('twitch') {
 
     canActivate(context: ExecutionContext) {
         this.assertEnabled();
+        const http = context.switchToHttp();
+        const req = http.getRequest<AppRequest>();
+        if (requestPath(req).includes('/twitch/callback')) {
+            // Reject callbacks that did not start in this browser (login CSRF).
+            verifyOAuthState(req, http.getResponse(), 'twitch', req.query.state, this.stateCookieOptions());
+        }
         return super.canActivate(context);
+    }
+
+    private stateCookieOptions(): OAuthStateCookieOptions {
+        return {
+            environment: this.configService.get<string>('app.environment'),
+        };
     }
 
     getAuthenticateOptions(context: ExecutionContext) {
@@ -29,8 +46,11 @@ export class TwitchAuthGuard extends AuthGuard('twitch') {
 
         const redirect = this.resolveRedirect(req);
         return {
-            state: Buffer.from(JSON.stringify({ r: redirect }), 'utf8').toString(
-                'base64url',
+            state: issueOAuthState(
+                context.switchToHttp().getResponse(),
+                'twitch',
+                redirect,
+                this.stateCookieOptions(),
             ),
         };
     }

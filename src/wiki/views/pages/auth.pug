@@ -1,4 +1,5 @@
 extends ../layouts/main
+include ../mixins/doc
 
 block content
   //- Header
@@ -220,33 +221,24 @@ block content
         .code-content
           pre.
             {
-              "user": {
-                "id": "uuid-...",
-                "firstName": "Jane",
-                "lastName": "Smith",
-                "username": "janesmith",
-                "email": "jane.smith@example.com",
-                "isActive": false,
-                "roles": []
-              },
-              "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-              "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-              "message": "Registration successful. Please check your email to confirm your account."
+              "message": "Registration received. If this email can be used, you will receive a message with the next step."
             }
 
       h3(class="font-semibold text-gray-900 mb-3")= t('auth.registration.conflict.title')
       p(class="text-gray-700 mb-4")
         != t('auth.registration.conflict.description')
+
       .code-block.mb-6
         .code-header
-          span= t('auth.registration.conflict.codeHeader.label')
-          span= t('auth.registration.conflict.codeHeader.context')
+          span= t('auth.registration.verify.codeHeader.label')
+          span= t('auth.registration.verify.codeHeader.context')
         .code-content
           pre.
+            POST #{apiBasePath}/auth/verify-email
+            Content-Type: application/json
+
             {
-              "statusCode": 409,
-              "message": "A user with this email already exists",
-              "error": "Conflict"
+              "token": "9f2c4e…(64 hex characters)"
             }
 
       .alert.alert-info
@@ -262,7 +254,7 @@ block content
     h2(class="text-2xl font-bold text-gray-900 mb-6")= t('auth.passwordReset.title')
     .bg-white.rounded-xl.border.border-gray-200.p-8
       p(class="text-gray-700 mb-6")
-        = t('auth.passwordReset.intro')
+        != t('auth.passwordReset.intro')
 
       h3(class="font-semibold text-gray-900 mb-3")= t('auth.passwordReset.step1.title')
       .code-block.mb-6
@@ -285,7 +277,7 @@ block content
         .code-content
           pre.
             {
-              "message": "Password reset instructions sent to your email"
+              "message": "If the email is registered, password reset instructions are on their way"
             }
 
       h3(class="font-semibold text-gray-900 mb-3")= t('auth.passwordReset.step2.title')
@@ -301,7 +293,7 @@ block content
             Content-Type: application/json
 
             {
-              "token": "abc123def456...",
+              "token": "3b7e1d…(64 hex characters)",
               "password": "NewStr0ng!P@ssword",
               "confirmPassword": "NewStr0ng!P@ssword"
             }
@@ -315,6 +307,40 @@ block content
             {
               "message": "Password reset successfully"
             }
+
+  //- Sessões, logout e bloqueio
+  +docSection('auth', 'sessions')
+    +p('auth.sessions.intro')
+    +bullets('auth.sessions.items')
+
+    +h3('auth.sessions.logout.title')
+    +p('auth.sessions.logout.description')
+    +code(t('auth.sessions.logout.codeHeader.label'), t('auth.sessions.logout.codeHeader.context'))
+      | POST #{apiBasePath}/auth/logout
+      | Authorization: Bearer &lt;accessToken&gt;
+      | Content-Type: application/json
+      |
+      | {
+      |   "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+      |   "allDevices": false
+      | }
+      |
+      | → 200 { "message": "Logged out" }
+
+    +h3('auth.sessions.changePassword.title')
+    +p('auth.sessions.changePassword.description')
+    +code(t('auth.sessions.changePassword.codeHeader.label'), t('auth.sessions.changePassword.codeHeader.context'))
+      | {
+      |   "message": "Password changed successfully",
+      |   "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+      |   "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+      | }
+
+    +alert('warning', 'auth.sessions.lockout')
+
+    +h3('auth.sessions.rateLimits.title')
+    +p('auth.sessions.rateLimits.intro')
+    +table('auth.sessions.rateLimits.table')
 
   //- Sistema de Roles
   section.mb-12

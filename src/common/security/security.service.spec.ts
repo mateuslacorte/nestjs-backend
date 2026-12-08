@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { SecurityService } from './security.service';
 import { BlockedIpPostgresRepository } from './repositories/postgres.repository';
 import { IBlockedIp } from './interfaces/blocked-ip.interface';
@@ -13,11 +14,22 @@ function createRecord(overrides: Partial<IBlockedIp> = {}): IBlockedIp {
     ip: '1.2.3.4',
     attempts: 1,
     blocked: false,
-    lastAttemptAt: new Date('2024-01-01T00:00:00.000Z'),
+    lastAttemptAt: new Date(),
     paths: ['/old'],
     userAgent: 'ua',
     ...overrides,
   };
+}
+
+function createConfig(values: Record<string, unknown> = {}): ConfigService {
+  const defaults: Record<string, unknown> = {
+    'security.blockThreshold': 2,
+    'security.blockWindowMinutes': 10,
+    'security.blockTtlMinutes': 60,
+    'security.ipAllowlist': ['127.0.0.0/8', '10.0.0.0/8'],
+    ...values,
+  };
+  return { get: jest.fn((k: string) => defaults[k]) } as unknown as ConfigService;
 }
 
 describe('SecurityService', () => {
@@ -48,6 +60,7 @@ describe('SecurityService', () => {
     };
     service = new SecurityService(
       postgresRepo as unknown as BlockedIpPostgresRepository,
+      createConfig(),
     );
     warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
@@ -62,7 +75,7 @@ describe('SecurityService', () => {
       postgresRepo.create.mockImplementation(async (data) => data as IBlockedIp);
 
       const result = await service.registerInvalidRouteAttempt(
-        '10.0.0.1',
+        '203.0.113.1',
         '/secret',
         'Mozilla/5.0',
       );
@@ -71,7 +84,7 @@ describe('SecurityService', () => {
       expect(postgresRepo.create).toHaveBeenCalledWith(
         expect.objectContaining({
           id: 'fixed-uuid',
-          ip: '10.0.0.1',
+          ip: '203.0.113.1',
           attempts: 1,
           blocked: false,
           paths: ['/secret'],
@@ -85,7 +98,7 @@ describe('SecurityService', () => {
       postgresRepo.findByIp.mockResolvedValue(null);
       postgresRepo.create.mockResolvedValue(createRecord());
 
-      await service.registerInvalidRouteAttempt('10.0.0.1', '/x');
+      await service.registerInvalidRouteAttempt('203.0.113.1', '/x');
 
       expect(postgresRepo.create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -95,7 +108,7 @@ describe('SecurityService', () => {
       );
     });
 
-    it('increments attempts and blocks when MAX_ATTEMPTS is reached on update', async () => {
+    it('increments attempts and blocks when the threshold is reached within the window', async () => {
       const existing = createRecord({ attempts: 1, blocked: false, paths: ['/a'] });
       postgresRepo.findByIp.mockResolvedValue(existing);
       postgresRepo.save.mockImplementation(async (entity) => entity);
@@ -118,19 +131,95 @@ describe('SecurityService', () => {
       );
     });
 
-    it('blocks on first update when existing attempts start at 0', async () => {
+    it('does not block below the threshold', async () => {
       const existing = createRecord({ attempts: 0, blocked: false, paths: [] });
       postgresRepo.findByIp.mockResolvedValue(existing);
       postgresRepo.save.mockImplementation(async (entity) => entity);
 
       const result = await service.registerInvalidRouteAttempt('1.2.3.4', '/p');
 
+      expect(result).toEqual({ blocked: false, attempts: 1 });
+      expect(existing.blockedAt).toBeUndefined();
+    });
+
+    it('restarts the count when the last attempt is outside the window', async () => {
+      const existing = createRecord({
+        attempts: 1,
+        lastAttemptAt: new Date(Date.now() - 11 * 60_000),
+      });
+      postgresRepo.findByIp.mockResolvedValue(existing);
+      postgresRepo.save.mockImplementation(async (entity) => entity);
+
+      const result = await service.registerInvalidRouteAttempt('1.2.3.4', '/p');
+
+      expect(result).toEqual({ blocked: false, attempts: 1 });
+    });
+
+    it('treats an unblocked record without lastAttemptAt as outside the window', async () => {
+      const existing = createRecord({ attempts: 5, lastAttemptAt: undefined as unknown as Date });
+      postgresRepo.findByIp.mockResolvedValue(existing);
+      postgresRepo.save.mockImplementation(async (entity) => entity);
+
+      const result = await service.registerInvalidRouteAttempt('1.2.3.4', '/p');
+
+      expect(result).toEqual({ blocked: false, attempts: 1 });
+    });
+
+    it('starts over after a block expires', async () => {
+      const existing = createRecord({
+        attempts: 9,
+        blocked: true,
+        blockedAt: new Date(Date.now() - 61 * 60_000),
+      });
+      postgresRepo.findByIp.mockResolvedValue(existing);
+      postgresRepo.save.mockImplementation(async (entity) => entity);
+
+      const result = await service.registerInvalidRouteAttempt('1.2.3.4', '/p');
+
+      expect(result).toEqual({ blocked: false, attempts: 1 });
+      expect(existing.blockedAt).toBeNull();
+    });
+
+    it('never records or blocks allowlisted IPs', async () => {
+      const result = await service.registerInvalidRouteAttempt('::ffff:10.1.1.1', '/p');
+
+      expect(result).toEqual({ blocked: false, attempts: 0 });
+      expect(postgresRepo.findByIp).not.toHaveBeenCalled();
+    });
+
+    it('blocks a new IP immediately when the threshold is 1', async () => {
+      service = new SecurityService(
+        postgresRepo as unknown as BlockedIpPostgresRepository,
+        createConfig({ 'security.blockThreshold': 1 }),
+      );
+      postgresRepo.findByIp.mockResolvedValue(null);
+      postgresRepo.create.mockImplementation(async (data) => data as IBlockedIp);
+
+      const result = await service.registerInvalidRouteAttempt('203.0.113.9', '/p');
+
       expect(result).toEqual({ blocked: true, attempts: 1 });
-      expect(existing.blockedAt).toEqual(expect.any(Date));
+      expect(postgresRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ blocked: true, blockedAt: expect.any(Date) }),
+      );
+    });
+
+    it('uses defaults when security config is missing', async () => {
+      service = new SecurityService(
+        postgresRepo as unknown as BlockedIpPostgresRepository,
+        { get: jest.fn(() => undefined) } as unknown as ConfigService,
+      );
+      const existing = createRecord({ attempts: 18 });
+      postgresRepo.findByIp.mockResolvedValue(existing);
+      postgresRepo.save.mockImplementation(async (entity) => entity);
+
+      await expect(service.registerInvalidRouteAttempt('10.0.0.2', '/p')).resolves.toEqual({
+        blocked: false,
+        attempts: 19,
+      });
     });
 
     it('does not re-set blockedAt when IP is already blocked', async () => {
-      const blockedAt = new Date('2023-06-01T00:00:00.000Z');
+      const blockedAt = new Date(Date.now() - 60_000);
       const existing = createRecord({
         attempts: 5,
         blocked: true,
@@ -167,9 +256,37 @@ describe('SecurityService', () => {
   });
 
   describe('isIpBlocked', () => {
-    it('returns true when a blocked record exists', async () => {
-      postgresRepo.findBlockedByIp.mockResolvedValue(createRecord({ blocked: true }));
+    it('returns true when an active block exists', async () => {
+      postgresRepo.findBlockedByIp.mockResolvedValue(
+        createRecord({ blocked: true, blockedAt: new Date() }),
+      );
       await expect(service.isIpBlocked('1.2.3.4')).resolves.toBe(true);
+    });
+
+    it('lifts and reports an expired block as not blocked', async () => {
+      const record = createRecord({
+        blocked: true,
+        blockedAt: new Date(Date.now() - 2 * 60 * 60_000),
+      });
+      postgresRepo.findBlockedByIp.mockResolvedValue(record);
+      postgresRepo.save.mockImplementation(async (entity) => entity);
+
+      await expect(service.isIpBlocked('1.2.3.4')).resolves.toBe(false);
+      expect(record.blocked).toBe(false);
+      expect(record.blockedAt).toBeNull();
+    });
+
+    it('treats a block without blockedAt or lastAttemptAt as expired', async () => {
+      const record = createRecord({ blocked: true, lastAttemptAt: undefined as unknown as Date });
+      postgresRepo.findBlockedByIp.mockResolvedValue(record);
+      postgresRepo.save.mockImplementation(async (entity) => entity);
+
+      await expect(service.isIpBlocked('1.2.3.4')).resolves.toBe(false);
+    });
+
+    it('never reports allowlisted IPs as blocked', async () => {
+      await expect(service.isIpBlocked('127.0.0.1')).resolves.toBe(false);
+      expect(postgresRepo.findBlockedByIp).not.toHaveBeenCalled();
     });
 
     it('returns false when no blocked record exists', async () => {
@@ -254,7 +371,7 @@ describe('SecurityService', () => {
 
       expect(result.attempts).toBe(0);
       expect(result.blocked).toBe(false);
-      expect(result.blockedAt).toBeUndefined();
+      expect(result.blockedAt).toBeNull();
       expect(result.paths).toEqual([]);
     });
 

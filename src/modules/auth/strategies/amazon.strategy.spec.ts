@@ -72,6 +72,7 @@ describe('AmazonStrategy', () => {
                 email: 'jane@example.com',
                 firstName: 'Jane',
                 lastName: 'Doe',
+                emailVerified: false,
             } satisfies AmazonProfilePayload);
         });
 

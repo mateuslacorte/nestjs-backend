@@ -72,6 +72,7 @@ describe('FacebookStrategy', () => {
         email: 'john@example.com',
         firstName: 'John',
         lastName: 'Smith',
+        emailVerified: false,
       } satisfies FacebookProfilePayload);
     });
 

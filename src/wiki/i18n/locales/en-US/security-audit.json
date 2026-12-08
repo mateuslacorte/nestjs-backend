@@ -13,7 +13,7 @@
       "title": "Overview",
       "description": "The module under <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">src/common/audit</code> is CQRS-ready (Postgres active, Mongo standby). Annotate HTTP handlers with <code class=\"px-2 py-1 bg-gray-100 rounded text-sm\">@Audit()</code>; an interceptor writes a row after success or failure without changing the handler outcome.",
       "items": [
-        "IP prefers CF-Connecting-IP; port prefers X-Forwarded-Port (Cloudflare-ready)",
+        "IP: the TCP peer, or the proxy header when the peer is in TRUSTED_PROXIES. CF-Connecting-IP / True-Client-IP count only with TRUST_CLOUDFLARE=true and a Cloudflare peer address. Port prefers X-Forwarded-Port.",
         "JWT-authenticated requests auto-fill userId from req.user.id",
         "description — human-readable summary configured on the decorator",
         "Optional identifierFrom / userIdFrom / provider map body or response fields",

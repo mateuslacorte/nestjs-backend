@@ -6,6 +6,8 @@ import { Strategy, Profile } from 'passport-facebook';
 export interface FacebookProfilePayload {
     facebookId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -40,6 +42,8 @@ export class FacebookStrategy extends PassportStrategy(Strategy, 'facebook') {
         const payload: FacebookProfilePayload = {
             facebookId: profile.id,
             email,
+            // This provider does not tell us whether the email was confirmed.
+            emailVerified: false,
             firstName: profile.name?.givenName || profile.displayName || 'User',
             lastName: profile.name?.familyName || '',
         };

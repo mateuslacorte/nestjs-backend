@@ -21,7 +21,7 @@ describe('CreateUserHandler', () => {
 
     const result = await handler.execute(cmd);
 
-    expect(opStatus.pending).toHaveBeenCalledWith('op-1');
+    expect(opStatus.pending).toHaveBeenCalledWith('op-1', 'actor-1');
     expect(mongoRepo.create).toHaveBeenCalledWith(cmd.dto, false);
     expect(eventBus.publish).toHaveBeenCalled();
     expect(result).toBe(mockUser);

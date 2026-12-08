@@ -67,10 +67,12 @@ export class UserModel implements IUser {
     createdAt?: Date;
 
     // These fields are for internal use and not exposed via GraphQL
-    passwordResetToken?: string;
-    passwordResetExpires?: Date;
-    emailVerificationToken?: string;
-    emailVerificationExpires?: Date;
+    passwordResetToken?: string | null;
+    passwordResetExpires?: Date | null;
+    emailVerificationToken?: string | null;
+    emailVerificationExpires?: Date | null;
+    passwordChangedAt?: Date | null;
+    emailVerified?: boolean;
 }
 
 @ObjectType()

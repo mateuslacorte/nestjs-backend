@@ -6,8 +6,17 @@ import { Strategy, Profile, VerifyCallback } from 'passport-google-oauth20';
 export interface GoogleProfilePayload {
     googleId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
+}
+
+function isGoogleEmailVerified(profile: Profile): boolean {
+    const fromList = (profile.emails?.[0] as { verified?: boolean | string } | undefined)?.verified;
+    const fromJson = (profile as Profile & { _json?: { email_verified?: boolean | string } })._json?.email_verified;
+    const value = fromList ?? fromJson;
+    return value === true || value === 'true';
 }
 
 @Injectable()
@@ -39,6 +48,7 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
         const payload: GoogleProfilePayload = {
             googleId: profile.id,
             email,
+            emailVerified: isGoogleEmailVerified(profile),
             firstName: profile.name?.givenName || profile.displayName || 'User',
             lastName: profile.name?.familyName || '',
         };

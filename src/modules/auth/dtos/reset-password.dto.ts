@@ -1,4 +1,5 @@
-import { IsString, IsEmail, MinLength, Matches, IsNotEmpty } from 'class-validator';
+import { IsString, IsNotEmpty, IsHexadecimal, Length } from 'class-validator';
+import { PasswordPolicy } from '../decorators/password-policy.decorator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class ResetPasswordDto {
@@ -6,8 +7,9 @@ export class ResetPasswordDto {
         example: '123abc456def...',
         description: 'Reset token received via email'
     })
-    @IsString()
     @IsNotEmpty()
+    @IsHexadecimal()
+    @Length(64, 64)
     token!: string;
 
     @ApiProperty({
@@ -15,10 +17,7 @@ export class ResetPasswordDto {
         description: 'New password'
     })
     @IsString()
-    @MinLength(8)
-    @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/, {
-        message: 'Password must contain at least 1 uppercase letter, 1 lowercase letter, 1 number, and 1 special character'
-    })
+    @PasswordPolicy()
     password!: string;
 
     @ApiProperty({

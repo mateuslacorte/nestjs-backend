@@ -54,6 +54,7 @@ describe('LinkedinStrategy', () => {
         data: {
           sub: 'li-123',
           email: 'jane@example.com',
+          email_verified: true,
           given_name: 'Jane',
           family_name: 'Doe',
         },
@@ -72,6 +73,7 @@ describe('LinkedinStrategy', () => {
         email: 'jane@example.com',
         firstName: 'Jane',
         lastName: 'Doe',
+        emailVerified: true,
       } satisfies LinkedinProfilePayload);
     });
 

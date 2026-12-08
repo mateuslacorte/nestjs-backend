@@ -2,66 +2,71 @@ import { AppRequest } from '@common/http/app-http';
 import { getClientIp, getClientPort } from './client-ip.util';
 
 describe('getClientIp', () => {
-  it('prefers CF-Connecting-IP over req.ip and other headers', () => {
-    expect(
-      getClientIp({
-        ip: '10.0.0.1',
-        headers: {
-          'cf-connecting-ip': '203.0.113.10',
-          'x-forwarded-for': '9.9.9.9',
-        },
-      } as unknown as AppRequest),
-    ).toBe('203.0.113.10');
+  const CF_EDGE = '173.245.48.10';
+  const original = process.env.TRUST_CLOUDFLARE;
+
+  afterEach(() => {
+    process.env.TRUST_CLOUDFLARE = original;
   });
 
-  it('prefers True-Client-IP when CF-Connecting-IP is absent', () => {
+  it('ignores CF-Connecting-IP and True-Client-IP when Cloudflare is not trusted', () => {
+    delete process.env.TRUST_CLOUDFLARE;
     expect(
       getClientIp({
-        ip: '10.0.0.1',
-        headers: { 'true-client-ip': '198.51.100.20' },
+        ip: '198.51.100.7',
+        headers: { 'cf-connecting-ip': '203.0.113.10', 'true-client-ip': '203.0.113.11' },
+        socket: { remoteAddress: CF_EDGE },
+      } as unknown as AppRequest),
+    ).toBe('198.51.100.7');
+  });
+
+  it('ignores Cloudflare headers from a peer outside Cloudflare even when trusted', () => {
+    process.env.TRUST_CLOUDFLARE = 'true';
+    expect(
+      getClientIp({
+        ip: '198.51.100.7',
+        headers: { 'cf-connecting-ip': '203.0.113.10' },
+        socket: { remoteAddress: '198.51.100.7' },
+      } as unknown as AppRequest),
+    ).toBe('198.51.100.7');
+  });
+
+  it('uses CF-Connecting-IP, then True-Client-IP, from a Cloudflare peer when trusted', () => {
+    process.env.TRUST_CLOUDFLARE = '1';
+    expect(
+      getClientIp({
+        ip: CF_EDGE,
+        headers: { 'cf-connecting-ip': '203.0.113.10' },
+        socket: { remoteAddress: CF_EDGE },
+      } as unknown as AppRequest),
+    ).toBe('203.0.113.10');
+    expect(
+      getClientIp({
+        ip: CF_EDGE,
+        headers: { 'true-client-ip': ['198.51.100.20'] },
+        socket: { remoteAddress: CF_EDGE },
       } as unknown as AppRequest),
     ).toBe('198.51.100.20');
   });
 
-  it('prefers req.ip when Cloudflare headers are absent', () => {
+  it('ignores a malformed Cloudflare header', () => {
+    process.env.TRUST_CLOUDFLARE = 'true';
     expect(
       getClientIp({
-        ip: '10.0.0.1',
-        headers: { 'x-forwarded-for': '9.9.9.9' },
+        ip: CF_EDGE,
+        headers: { 'cf-connecting-ip': 'not-an-ip' },
+        socket: { remoteAddress: CF_EDGE },
       } as unknown as AppRequest),
-    ).toBe('10.0.0.1');
+    ).toBe(CF_EDGE);
   });
 
-  it('uses first x-forwarded-for hop when req.ip is missing', () => {
+  it('never reads X-Forwarded-For or X-Real-IP directly', () => {
     expect(
       getClientIp({
-        headers: { 'x-forwarded-for': '1.1.1.1, 2.2.2.2' },
+        headers: { 'x-forwarded-for': '1.1.1.1', 'x-real-ip': '8.8.8.8' },
+        socket: { remoteAddress: '10.0.0.5' },
       } as unknown as AppRequest),
-    ).toBe('1.1.1.1');
-  });
-
-  it('accepts x-forwarded-for as a string array', () => {
-    expect(
-      getClientIp({
-        headers: { 'x-forwarded-for': ['3.3.3.3', '4.4.4.4'] },
-      } as unknown as AppRequest),
-    ).toBe('3.3.3.3');
-  });
-
-  it('uses x-real-ip when forwarded is missing', () => {
-    expect(
-      getClientIp({
-        headers: { 'x-real-ip': '8.8.8.8' },
-      } as unknown as AppRequest),
-    ).toBe('8.8.8.8');
-  });
-
-  it('accepts x-real-ip as a string array', () => {
-    expect(
-      getClientIp({
-        headers: { 'x-real-ip': ['7.7.7.7'] },
-      } as unknown as AppRequest),
-    ).toBe('7.7.7.7');
+    ).toBe('10.0.0.5');
   });
 
   it('falls back to socket remoteAddress then unknown', () => {

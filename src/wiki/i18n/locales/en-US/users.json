@@ -57,23 +57,25 @@
         "password — Argon2id hash (not exposed in GraphQL)",
         "isActive — default true (Auth registration creates inactive users)",
         "roles — Role[] (Postgres default []; Mongo default follows your project's enum)",
-        "passwordResetToken / passwordResetExpires",
-        "emailVerificationToken / emailVerificationExpires"
+        "passwordResetToken / passwordResetExpires — SHA-256 hash of the emailed token, never the token itself",
+        "emailVerificationToken / emailVerificationExpires — SHA-256 hash, cleared on use",
+        "emailVerified — true once the email was confirmed (or the identity provider verified it); required for linking social logins",
+        "passwordChangedAt — tokens issued before this moment are rejected"
       ]
     },
     "dtos": {
       "title": "DTOs",
       "create": {
         "title": "CreateUserDto",
-        "description": "Required: firstName, lastName, username, email, password (@StrongPassword). Optional: isActive, roles (Role[])."
+        "description": "Required: firstName, lastName, username, email, password (@PasswordPolicy). Optional: isActive, roles (Role[]). Internal fields such as emailVerified, passwordChangedAt and the token columns are rejected with 400 if sent."
       },
       "update": {
         "title": "UpdateUserDto",
         "description": "All fields optional. roles validates with @IsEnum(Role, { each: true }). Email verification token fields exist on the DTO but are not GraphQL fields."
       },
       "password": {
-        "title": "Strong password",
-        "description": "@StrongPassword requires upper, lower, digit, special character, and blocks obvious sequences (e.g. abc, 123)."
+        "title": "Password policy",
+        "description": "@PasswordPolicy (register, reset, change, create and update): 8 to 128 characters; upper case, lower case, digit and special character (@StrongPassword, which also blocks obvious sequences such as abc or 123); and not one of about 2,000 common passwords (SecLists list, compared case-insensitively). Login fields accept at most 128 characters too, so very long inputs never reach Argon2."
       },
       "codeHeader": { "label": "JSON", "context": "CreateUserDto" }
     },
@@ -108,7 +110,7 @@
     },
     "graphql": {
       "title": "GraphQL",
-      "description": "Operations on the app GraphQL path, SUPER role required. Send Authorization: Bearer &lt;token&gt;. Queries return UserModel fields (id, username, firstName, lastName, email, isActive, roles; password is never exposed). Mutations are asynchronous and return { operationId, status } like the REST writes.",
+      "description": "Operations on the app GraphQL path, SUPER role required. Send Authorization: Bearer &lt;token&gt;. Queries return UserModel fields (id, username, firstName, lastName, email, isActive, roles; password is never exposed). Mutations are asynchronous and return { operationId, status } like the REST writes. Queries deeper than GRAPHQL_MAX_DEPTH (8) or with more than GRAPHQL_MAX_COMPLEXITY (1000) fields are rejected before they run.",
       "queries": {
         "title": "Queries",
         "users": {
@@ -189,7 +191,7 @@
     "samples": {
       "bearer": "Authorization: Bearer <access_token>",
       "createBody": "roles optional — Role enum values only",
-      "strongPassword": "Strong password required"
+      "strongPassword": "Password policy enforced"
     },
     "async": {
       "title": "Asynchronous writes",

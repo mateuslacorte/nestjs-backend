@@ -1,4 +1,6 @@
+import { isIP } from 'net';
 import { AppRequest } from '@common/http/app-http';
+import { isCloudflareIp, normalizeIp } from './ip-ranges';
 
 function headerValue(
     value: string | string[] | undefined,
@@ -22,40 +24,29 @@ function parsePort(raw: string | undefined): number | null {
     return null;
 }
 
+function trustCloudflare(): boolean {
+    return process.env.TRUST_CLOUDFLARE === 'true' || process.env.TRUST_CLOUDFLARE === '1';
+}
+
 /**
- * Resolves the visitor IP with Cloudflare in mind.
- * Prefers `CF-Connecting-IP`, then Enterprise `True-Client-IP`,
- * then Fastify trustProxy `req.ip`, then common proxy headers.
+ * Resolves the visitor IP without trusting client-supplied headers.
+ * `CF-Connecting-IP` / `True-Client-IP` are honoured only with TRUST_CLOUDFLARE
+ * and when the TCP peer is a Cloudflare edge address. Otherwise `req.ip`, which
+ * Fastify derives from X-Forwarded-For only for proxies listed in TRUSTED_PROXIES.
  */
 export function getClientIp(req: AppRequest): string {
-    const cfConnectingIp = headerValue(req.headers['cf-connecting-ip']);
-    if (cfConnectingIp) {
-        return cfConnectingIp;
+    const peer = req.socket?.remoteAddress;
+
+    if (trustCloudflare() && isCloudflareIp(peer)) {
+        const fromCloudflare =
+            headerValue(req.headers['cf-connecting-ip']) ??
+            headerValue(req.headers['true-client-ip']);
+        if (fromCloudflare && isIP(normalizeIp(fromCloudflare))) {
+            return fromCloudflare;
+        }
     }
 
-    const trueClientIp = headerValue(req.headers['true-client-ip']);
-    if (trueClientIp) {
-        return trueClientIp;
-    }
-
-    if (req.ip) {
-        return req.ip;
-    }
-
-    const forwarded = req.headers['x-forwarded-for'];
-    if (forwarded) {
-        const ips = Array.isArray(forwarded)
-            ? forwarded[0]
-            : forwarded.split(',')[0];
-        return ips.trim();
-    }
-
-    const realIp = headerValue(req.headers['x-real-ip']);
-    if (realIp) {
-        return realIp;
-    }
-
-    return req.socket?.remoteAddress || 'unknown';
+    return req.ip || peer || 'unknown';
 }
 
 /**

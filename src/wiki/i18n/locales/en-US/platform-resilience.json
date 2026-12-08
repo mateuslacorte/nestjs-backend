@@ -45,7 +45,7 @@
             "<a href=\"#ipBlocking\">IP blocking</a>",
             "Client IP",
             "<code>403</code> Access blocked",
-            "Production/staging only"
+            "After 20 unknown routes in 10 min, for 60 min (production/staging)"
           ]
         ]
       }
@@ -101,7 +101,7 @@
     },
     "rateLimit": {
       "title": "Rate limiting",
-      "p1": "<code>ThrottlerGuard</code> from <code>@nestjs/throttler</code> is registered globally with Redis storage, so limits are shared by all API instances. Over the limit the API returns <code>429</code>.",
+      "p1": "<code>AppThrottlerGuard</code> (extends <code>ThrottlerGuard</code> from <code>@nestjs/throttler</code>) is registered globally with Redis storage, so limits are shared by all API instances. It counts per resolved client IP. Over the limit the API returns <code>429</code>. Auth routes have stricter limits, listed on the <a href=\"/auth#sessions\">Auth page</a>.",
       "table": {
         "headers": [
           "Route",
@@ -128,7 +128,7 @@
       },
       "proxy": {
         "title": "Client IP behind a proxy",
-        "description": "Fastify runs with <code>trustProxy: true</code>, so the client IP comes from <code>X-Forwarded-For</code>. Only expose the API through a proxy you control, otherwise clients can spoof the header to dodge limits."
+        "description": "Fastify trusts forwarding headers only from <code>TRUSTED_PROXIES</code> (comma-separated IPs/CIDRs, a hop count, or <code>true</code>; default: trust nothing). <code>CF-Connecting-IP</code> is used only with <code>TRUST_CLOUDFLARE=true</code> and when the connection really comes from a Cloudflare address. Without this, any client could fake its IP to dodge limits or get someone else blocked."
       }
     },
     "featureFlags": {
@@ -169,10 +169,10 @@
     },
     "ipBlocking": {
       "title": "IP blocking",
-      "p1": "In <code>NODE_ENV=production</code> or <code>staging</code>, requests to unknown routes are recorded per IP by the <a href=\"/security\">Security module</a>, and <code>BlockedIpGuard</code> (global) rejects blocked IPs with <code>403</code> on every route. SUPER users can list, unblock or reset IPs under <code>/api/v1/security</code>.",
+      "p1": "In <code>NODE_ENV=production</code> or <code>staging</code>, requests to unknown routes are recorded per IP by the <a href=\"/security\">Security module</a>, and <code>BlockedIpGuard</code> (global) rejects blocked IPs with <code>403</code> on every route. A block starts after <code>SECURITY_BLOCK_THRESHOLD</code> (20) unknown routes within <code>SECURITY_BLOCK_WINDOW_MINUTES</code> (10) and ends by itself after <code>SECURITY_BLOCK_TTL_MINUTES</code> (60). SUPER users can list, unblock or reset IPs under <code>/api/v1/security</code>.",
       "alert": {
-        "title": "Two wrong URLs are enough to get blocked",
-        "description": "An IP is blocked on its second request to a route that does not exist, typos included (for example <code>/health/liveness</code>). When testing a production build locally, unblock yourself with <code>POST /api/v1/security/unblock/:ip</code> or delete the row from the <code>blocked_ips</code> table. Behind Docker the client IP is usually the bridge gateway (e.g. <code>192.168.65.1</code>), not <code>127.0.0.1</code>."
+        "title": "Allowlist your own networks",
+        "description": "Loopback and private ranges (<code>10/8</code>, <code>172.16/12</code>, <code>192.168/16</code>, <code>fc00::/7</code>…) are never blocked by default, which covers local tests and Docker gateways. Set <code>SECURITY_IP_ALLOWLIST</code> to add or replace ranges. To lift a block early, call <code>POST /api/v1/security/unblock/:ip</code>."
       }
     }
   }

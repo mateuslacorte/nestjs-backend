@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { containsPattern, LIKE_ESCAPE_CLAUSE } from '@common/database/like.util';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, Repository } from 'typeorm';
 import { AuditEntity } from '../entities/audit.entity';
@@ -42,15 +43,15 @@ export class AuditPostgresRepository {
         }
 
         if (filter.q?.trim()) {
-            const q = `%${filter.q.trim()}%`;
+            const q = containsPattern(filter.q.trim());
             qb.andWhere(
                 new Brackets((sub) => {
-                    sub.where('a.identifier ILIKE :q', { q })
-                        .orWhere('a.action ILIKE :q', { q })
-                        .orWhere('a.description ILIKE :q', { q })
-                        .orWhere('a.ip ILIKE :q', { q })
-                        .orWhere('a.userId::text ILIKE :q', { q })
-                        .orWhere('a.failureReason ILIKE :q', { q });
+                    sub.where(`a.identifier ILIKE :q ${LIKE_ESCAPE_CLAUSE}`, { q })
+                        .orWhere(`a.action ILIKE :q ${LIKE_ESCAPE_CLAUSE}`, { q })
+                        .orWhere(`a.description ILIKE :q ${LIKE_ESCAPE_CLAUSE}`, { q })
+                        .orWhere(`a.ip ILIKE :q ${LIKE_ESCAPE_CLAUSE}`, { q })
+                        .orWhere(`a.userId::text ILIKE :q ${LIKE_ESCAPE_CLAUSE}`, { q })
+                        .orWhere(`a.failureReason ILIKE :q ${LIKE_ESCAPE_CLAUSE}`, { q });
                 }),
             );
         }

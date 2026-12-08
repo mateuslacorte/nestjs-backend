@@ -1,3 +1,5 @@
+import { jwtSignOptions, jwtVerifyOptions } from '@common/auth/jwt-options';
+import { LoginAttemptService } from './services/login-attempt.service';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { JwtModule } from '@nestjs/jwt';
@@ -60,13 +62,16 @@ import { AuditModule } from '@common/audit/audit.module';
                 secret: configService.get<string>('jwt.secret'),
                 signOptions: {
                     expiresIn: configService.get<string>('jwt.expirationTime'),
+                    ...jwtSignOptions(configService, 'access'),
                 },
+                verifyOptions: jwtVerifyOptions(configService, 'access'),
             }),
             inject: [ConfigService],
         }),
     ],
     providers: [
         AuthService,
+        LoginAttemptService,
         JwtStrategy,
         GoogleStrategy,
         GoogleAuthGuard,

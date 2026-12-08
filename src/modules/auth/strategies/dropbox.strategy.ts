@@ -7,6 +7,8 @@ import axios from 'axios';
 export interface DropboxProfilePayload {
     dropboxId: string;
     email: string;
+    /** True only when the provider confirms the user owns this email. */
+    emailVerified: boolean;
     firstName: string;
     lastName: string;
 }
@@ -14,6 +16,7 @@ export interface DropboxProfilePayload {
 interface DropboxAccountResponse {
     account_id?: string;
     email?: string | null;
+    email_verified?: boolean;
     name?: {
         given_name?: string | null;
         surname?: string | null;
@@ -88,6 +91,7 @@ export class DropboxStrategy extends PassportStrategy(Strategy, 'dropbox') {
         return {
             dropboxId: data.account_id,
             email,
+            emailVerified: data.email_verified === true,
             firstName,
             lastName,
         };
